@@ -6,7 +6,7 @@ Android の通知・TODO・メモ・アラーム・質問・レポートを同�
 
 ## 使い始める
 
-1. [GitHub Releases](https://github.com/pexisgle/anmm/releases/tag/v1.0.0-test) から `ANMM.apk` をインストールします。リポジトリは非公開なので、ダウンロードにはアクセス権のある GitHub アカウントが必要です。
+1. [本番サイト](https://anmm.pexisgle.dev) から `v1.0.0-test` のAPKをダウンロードしてインストールします。GitHubログインは不要です。旧アプリを利用していた場合は、アンインストール後に新規インストールしてください。
 2. 接続先を確認して Google でログインします。最初の端末は「暗号鍵を生成して開始」で設定します。
 3. 2台目以降は同じ Google アカウントでログインします。新端末に表示されたQRを既存端末の「設定」→「別の端末を追加」で読み取り、承認します。QRは5分で失効し、一度だけ利用できます。
 4. 「設定」の「暗号鍵と接続」で復旧ファイルを書き出し、ファイルと12文字以上のパスワードを別々に保管します。既存端末を失った場合、復旧ファイルを取り込んで同じ Google アカウントでログインします。使用する機能に必要な OS 権限を許可します。
@@ -26,6 +26,8 @@ Android の通知・TODO・メモ・アラーム・質問・レポートを同�
 ## 自動デプロイとリリース
 
 サーバーは Cloudflare Workers の GitHub 連携で `main` の更新を本番にデプロイします。Android APK は GitHub Actions の `Release Android` が `vMAJOR.MINOR.PATCH` または `vMAJOR.MINOR.PATCH-test` タグから生成し、GitHub Release に `ANMM.apk` と `SHA256SUMS` を公開します。`-test`などの接尾辞があるタグはプレリリースとして公開します。
+
+本番サイトのAPKは、署名とSHA-256を確認したGitHub Releaseの同一ファイルを専用KV `DOWNLOADS` に保存し、`/download/ANMM.apk`から直接配信します。認証用KVとは独立しています。配布ファイルを更新する場合は、`server/src/download.ts`の版・ファイル名と公開ページを合わせ、`DOWNLOADS`へAPKをアップロードします。KVのメタデータには`sha256`と`size`を設定します。APKが未公開の場合は503を返します。
 
 ビルド環境などの問題を修正して同じタグを公開し直す場合は、Actions の `Release Android` を `main` から手動実行し、`tag` に既存タグを指定します。アプリのソースは指定タグから取得するため、タグの付け替えは不要です。
 

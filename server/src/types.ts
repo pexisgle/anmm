@@ -4,6 +4,7 @@ import type { SyncHub } from './sync-hub';
 export interface Env {
   DB: D1Database;
   OAUTH_KV: KVNamespace;
+  DOWNLOADS: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   SYNC: DurableObjectNamespace<SyncHub>;
   AUTH_SECRET: string;

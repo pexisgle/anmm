@@ -16,6 +16,6 @@ it('exposes only the current v1 routes and the test APK download',async()=>{
     const response=await SELF.fetch(`${base}${endpoint}`,{method:'POST',body:'{}'});
     expect(response.status).toBe(404);expect(await response.json()).toEqual({error:'not_found'});
   }
-  const response=await SELF.fetch(`${base}/download/ANMM.apk`,{redirect:'manual'});
-  expect(response.headers.get('location')).toBe('https://github.com/pexisgle/anmm/releases/download/v1.0.0-test/ANMM.apk');
+  const response=await SELF.fetch(`${base}/`);
+  expect(await response.text()).toContain('Androidアプリ v1.0.0-test をダウンロード');
 });

@@ -4,6 +4,7 @@ import { activateEnrollment, approveEnrollment, authenticateMcp, cancelEnrollmen
 import { authorize, approve, cancelConnection, connectionDetails, resume, revokeConnections } from './oauth';
 import { McpHandler } from './mcp';
 import { rest } from './rest';
+import { downloadApk } from './download';
 import { type Env, HttpError, json, origin, SCOPES } from './types';
 
 export { SyncHub } from './sync-hub';
@@ -13,9 +14,9 @@ export async function route(request:Request,env:Env,ctx:ExecutionContext):Promis
     if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':origin(env,request),'access-control-allow-methods':'GET, POST, DELETE, OPTIONS','access-control-allow-headers':'Content-Type, Authorization'}});
     const headerOrigin=request.headers.get('origin');if(headerOrigin&&headerOrigin!==origin(env,request)&&path.startsWith('/api/'))throw new HttpError(403,'invalid_origin');
     if(path==='/health'&&request.method==='GET')return json({status:'ok',version:'1.0.0-test',encryption_version:1,ready:true,encryption_required:true,google_oauth_configured:!!(env.GOOGLE_CLIENT_ID&&env.GOOGLE_CLIENT_SECRET)});
-    if(path==='/download/ANMM.apk'&&(request.method==='GET'||request.method==='HEAD'))return new Response(null,{status:302,headers:{location:'https://github.com/pexisgle/anmm/releases/download/v1.0.0-test/ANMM.apk','cache-control':'no-store'}});
+    if(path==='/download/ANMM.apk'&&(request.method==='GET'||request.method==='HEAD'))return await downloadApk(request,env);
     if(path==='/.well-known/assetlinks.json'&&request.method==='GET')return json([{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:env.APP_ID,sha256_cert_fingerprints:env.APP_CERT_SHA256?[env.APP_CERT_SHA256]:[]}}]);
-    if(path==='/'&&request.method==='GET')return html('ANMM','<p>通知・TODO・メモを端末で暗号化し、ChatGPTと連携します。</p><p><a href="/download/ANMM.apk">Androidアプリをダウンロード</a></p><ol><li>ANMMをインストールし、Googleにログイン</li><li>初回は端末で鍵を生成してアカウントを初期化。追加端末はログイン後にQRで既存端末の承認を受けるか、復旧用の鍵を読み込む</li><li>復旧用の鍵ファイルを安全な場所に保存</li><li>ChatGPTにこのURLの /mcp を追加し、OAuth認証を開始</li><li>ログイン済みのAndroid端末で接続を承認</li></ol>');
+    if(path==='/'&&request.method==='GET')return html('ANMM','<p>通知・TODO・メモを端末で暗号化し、ChatGPTと連携します。</p><p><strong>v1.0.0-test</strong>（テスト版）</p><p><a href="/download/ANMM.apk">Androidアプリ v1.0.0-test をダウンロード</a></p><p>このサイトから直接ダウンロードできます。旧アプリを利用している場合は、アンインストール後に新しくインストールしてください。旧データ・旧復旧ファイルは利用できません。</p><ol><li>ANMMをインストールし、接続先が https://anmm.pexisgle.dev であることを確認してGoogleにログイン</li><li>初回は端末で鍵を生成してアカウントを初期化。追加端末はログイン後にQRで既存端末の承認を受けるか、復旧用の鍵を読み込む</li><li>復旧用の鍵ファイルを安全な場所に保存</li><li>ChatGPTに https://anmm.pexisgle.dev/mcp を追加し、OAuth認証を開始。以前の接続は削除して再接続</li><li>ログイン済みのAndroid端末で接続を承認</li></ol>');
     if(path==='/auth/google/start'&&request.method==='GET'){
       const challenge=z.string().regex(/^[A-Za-z0-9_-]{43}$/).parse(url.searchParams.get('challenge'));return await startGoogle(env,request,{purpose:'mobile',challenge});
     }
