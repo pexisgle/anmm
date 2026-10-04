@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { authenticateMcp } from './auth';
 import { type Env, type McpProps } from './types';
+import { OperationQueue } from './queue';
 
 export type RelayResult = { isError: boolean; output?: unknown; error?: string };
 type Attachment = { ownerId: string; deviceId: string };
@@ -20,6 +21,34 @@ export function normalizeCloseCode(code: number): number {
 /** Arguments, outstanding calls, and results deliberately never enter DO storage. */
 export class SyncHub extends DurableObject<Env> {
   private pending = new Map<string, Pending>();
+  private queueWaiters=new Map<string,Set<{ownerId:string;scopes:string[];epoch:number;finish:(result:RelayResult)=>void}>>();
+  async waitQueue(ownerId:string,operationId:string,scopes:string[],epoch:number):Promise<string>{
+    if(this.env.SYNC.idFromName(ownerId).toString()!==this.ctx.id.toString()||!await this.authorized({ownerId,scopes,epoch}))return JSON.stringify({isError:true,error:'connection_revoked'});
+    const queue=new OperationQueue(this.env,{ownerId,keyId:(await authenticateMcp(this.env,{v:1,ownerId,epoch,scopes})).keyId,scopes});
+    const fallback=async():Promise<RelayResult>=>{const status=await queue.get(operationId);return ['failed','cancelled','expired'].includes(status.status)?{isError:true,error:('error' in status&&status.error)||'operation_failed'}:{isError:false,output:status};};
+    const live=this.ctx.getWebSockets().some(socket=>this.attachment(socket)?.ownerId===ownerId);
+    if(!live||this.queueWaiters.size>=64)return JSON.stringify(await fallback());
+    const current=await queue.get(operationId);if(!['queued','running'].includes(current.status))return JSON.stringify(await fallback());
+    return JSON.stringify(await new Promise<RelayResult>(resolve=>{
+      const waiter={ownerId,scopes,epoch,finish:(result:RelayResult)=>{clearTimeout(timer);const entries=this.queueWaiters.get(operationId);entries?.delete(waiter);if(!entries?.size)this.queueWaiters.delete(operationId);resolve(result);}};
+      const timer=setTimeout(()=>{void fallback().then(waiter.finish).catch(()=>waiter.finish({isError:true,error:'operation_failed'}));},RELAY_TIMEOUT_MS);
+      const entries=this.queueWaiters.get(operationId)??new Set();entries.add(waiter);this.queueWaiters.set(operationId,entries);
+      void this.hint().catch(()=>undefined);
+    }));
+  }
+  async queueResult(ownerId:string,operationId:string,resultJson:string):Promise<void>{
+    if(this.env.SYNC.idFromName(ownerId).toString()!==this.ctx.id.toString()||new TextEncoder().encode(resultJson).length>MAX_RELAY_BYTES)return;
+    const result=JSON.parse(resultJson) as RelayResult;
+    if(typeof result.isError!=='boolean'||(result.isError?typeof result.error!=='string'||!/^[a-z][a-z0-9_]{0,127}$/.test(result.error):!Object.hasOwn(result,'output')))return;
+    for(const waiter of [...this.queueWaiters.get(operationId)??[]]){
+      if(waiter.ownerId!==ownerId)continue;
+      if(!await this.authorized(waiter)){waiter.finish({isError:true,error:'connection_revoked'});continue;}
+      const auth=await authenticateMcp(this.env,{v:1,ownerId,epoch:waiter.epoch,scopes:waiter.scopes});
+      const status=await new OperationQueue(this.env,auth).get(operationId);
+      if(['queued','running'].includes(status.status))continue;
+      waiter.finish(status.status==='succeeded'?(result.isError?{isError:false,output:status}:result):{isError:true,error:('error' in status&&status.error)||'operation_failed'});
+    }
+  }
   private closeSocket(socket: WebSocket, code: number, reason?: string): void {
     try { socket.close(normalizeCloseCode(code), reason); } catch { /* Cleanup must still resolve outstanding invocations. */ }
   }
@@ -118,10 +147,11 @@ export class SyncHub extends DurableObject<Env> {
       this.finish(id, value.isError ? { isError: true, error: value.error as string } : { isError: false, output: value.output });
     }
   }
-  async hint(): Promise<void> {
+  async hint(excludeDeviceId?: string): Promise<void> {
     for(const socket of this.ctx.getWebSockets()) {
       const a = this.attachment(socket);
       if(!a || !await this.active(a.ownerId, a.deviceId)) { this.closeSocket(socket,1008, 'signed out'); await this.lost(socket); continue; }
+      if(a.deviceId===excludeDeviceId)continue;
       try { socket.send('{"type":"sync_hint"}'); } catch { this.closeSocket(socket,1011, 'reconnect'); await this.lost(socket); }
     }
   }
@@ -136,4 +166,4 @@ export class SyncHub extends DurableObject<Env> {
   async webSocketClose(socket: WebSocket, code: number): Promise<void> { this.closeSocket(socket,code); await this.lost(socket); }
   async webSocketError(socket: WebSocket): Promise<void> { this.closeSocket(socket,1011, 'reconnect'); await this.lost(socket); }
 }
-export async function wake(env: Env, owner: string, _deviceIds?: string[]): Promise<void> { await env.SYNC.getByName(owner).hint(); }
+export async function wake(env: Env, owner: string, excludeDeviceId?: string): Promise<void> { await env.SYNC.getByName(owner).hint(excludeDeviceId); }

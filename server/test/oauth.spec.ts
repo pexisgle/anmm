@@ -71,8 +71,13 @@ describe('signature-approved keyless OAuth and MCP',()=>{
     const reduced=await exchange({grant_type:'refresh_token',refresh_token:t.refresh_token,scope:'anmm:read'});expect(reduced.status).toBe(200);const value=await reduced.json<any>();
     expect((await call(value.access_token,'tasks.create',{title:'denied'})).isError).toBe(true);
     expect((await rpc(value.access_token,'tools/list')).response.status).toBe(200);
-    vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(Date.now()+16*60000);
-    try {expect((await rpc(value.access_token,'tools/list')).response.status).toBe(401);} finally {vi.useRealTimers();}
+    expect(value.expires_in).toBe(3600);
+    const issuedAt=Date.now();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(issuedAt+16*60000);
+    try {
+      expect((await rpc(value.access_token,'tools/list')).response.status).toBe(200);
+      vi.setSystemTime(issuedAt+61*60000);
+      expect((await rpc(value.access_token,'tools/list')).response.status).toBe(401);
+    } finally {vi.useRealTimers();}
   });
   it('keeps reads and failed operations free of database history writes and returns device offline',async()=>{
     const t=await tokens();

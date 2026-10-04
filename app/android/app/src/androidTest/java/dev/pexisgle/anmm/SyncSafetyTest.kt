@@ -5,10 +5,17 @@ import android.content.ContextWrapper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.*
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import org.junit.After
 import org.junit.Before
@@ -75,6 +82,7 @@ class SyncSafetyTest {
     }
 
     private fun select(client: Client) {
+        app.queue.clear()
         app.vault = client.vault; app.repository = client.repo; app.api = client.api; app.sync = SyncController(app)
     }
 
@@ -90,6 +98,7 @@ class SyncSafetyTest {
         try {
             app.sync.exclusive {
                 app.vault = originalVault; app.repository = originalRepository; app.api = originalApi; app.sync = originalSync
+                app.queue.clear()
             }
         } finally {
             for(client in clients) {
@@ -136,6 +145,172 @@ class SyncSafetyTest {
         val ciphertext = KeyCrypto.decode(envelope.string("ciphertext"))
         ciphertext[0] = (ciphertext[0].toInt() xor 1).toByte()
         return value.with("envelope" to envelope.with("ciphertext" to JsonPrimitive(KeyCrypto.encode(ciphertext))))
+    }
+    private fun queueConfig(): Pair<String,JsonObject> {
+        val state=first.vault.read();val (privateKey,publicKey)=QueueCrypto.keys();val id=KeyCrypto.hash(KeyCrypto.decode(publicKey))
+        val wrapped=KeyCrypto.seal(first.vault.requireKey(),state.expectedKeyId!!,owner,"queue-key",id,1,id,fields("private_key" to JsonPrimitive(privateKey),"public_key" to JsonPrimitive(publicKey)))
+        val base=fields("key_id" to JsonPrimitive(id),"public_key" to JsonPrimitive(publicKey),"wrapped_private" to wrapped,"enabled" to JsonPrimitive(true),"revision" to JsonPrimitive(1))
+        val signature=KeyCrypto.sign(state.signingPrivate!!,QueueCrypto.keyMessage(origin,owner,state.expectedKeyId,base))
+        return privateKey to base.with("signature" to JsonPrimitive(signature))
+    }
+    private fun queuedClaim(config: JsonObject,tool: String,args: JsonObject): JsonObject {
+        val now=System.currentTimeMillis()
+        val base=fields("operation_id" to JsonPrimitive(UUID.randomUUID().toString()),"created_at" to JsonPrimitive(now),"expires_at" to JsonPrimitive(now+7L*86400000),
+            "epoch" to JsonPrimitive(0),"scopes" to buildJsonArray {add("anmm:read");add("anmm:write")},"key_id" to config["key_id"]!!,
+            "lease_token" to JsonPrimitive(KeyCrypto.encode(KeyCrypto.bytes())),"lease_until" to JsonPrimitive(now+300000))
+        return base.with("envelope" to QueueCrypto.seal(config.string("public_key"),origin,owner,base,fields("tool" to JsonPrimitive(tool),"args" to args)))
+    }
+    @Test fun queuedPrivateKeyTransfersToAnIndependentVaultAndBadRegistrationIsRejected(): Unit=runBlocking {
+        val (privateKey,config)=queueConfig();assertEquals(privateKey,app.queue.validateConfig(config))
+        val claim=queuedClaim(config,"memos.add",fields("body" to JsonPrimitive("encrypted offline memo")))
+        select(second);assertEquals(privateKey,app.queue.validateConfig(config))
+        assertEquals("encrypted offline memo",app.queue.validateClaim(claim,config)["args"]!!.jsonObject.string("body"))
+        val corrupt=config.with("signature" to JsonPrimitive(KeyCrypto.encode(ByteArray(64))))
+        assertThrows(IllegalArgumentException::class.java) {app.queue.validateConfig(corrupt)}
+        val body=claim["envelope"]!!.jsonObject;val bytes=KeyCrypto.decode(body.string("ciphertext"));bytes[0]=(bytes[0].toInt() xor 1).toByte()
+        assertThrows(IllegalArgumentException::class.java) {app.queue.validateClaim(claim.with("envelope" to body.with("ciphertext" to JsonPrimitive(KeyCrypto.encode(bytes)))),config)}
+    }
+    @Test fun queuedExecutionCommitsOnceAndResumesTheLostFinishResponseAfterDatabaseReopen(): Unit=runBlocking {
+        val (_,config)=queueConfig();first.repo.dao.putMeta(SyncMeta("queue-config",config.toString()))
+        val claim=queuedClaim(config,"tasks.create",fields("title" to JsonPrimitive("private offline task")))
+        var stored: JsonObject?=null;var offered=false;var writes=0;var finishes=0
+        val devices=JsonArray(listOf(first.deviceId,second.deviceId).sorted().map {fields("id" to JsonPrimitive(it))})
+        Api(first.vault,MockEngine { request ->
+            val input=KeyCrypto.json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+            val response=when(request.url.encodedPath) {
+                "/api/v1/sync"->{
+                    if(stored!=null)assertFalse("An unfinished local claim must survive the next sync",input.bool("claim_operations"))
+                    val inputMutations=input["mutations"]!!.jsonArray.map {it.jsonObject}
+                    for(m in inputMutations) {
+                        assertEquals(claim.string("operation_id"),m.string("mutation_id"));assertEquals(claim.string("lease_token"),m.string("queue_token"))
+                        if(stored==null) {stored=record(m);writes++}else assertEquals(stored,record(m))
+                    }
+                    val remote=stored?.let {listOf(sequence(it,1))}.orEmpty().filter {it.long("seq")>input.long("cursor")}
+                    var result=page(if(stored==null)0 else 1,remote,inputMutations.map {accepted(record(it))})
+                    if(input.bool("include_devices"))result=result.with("devices" to devices)
+                    if(input.bool("claim_commands"))result=result.with("claim" to fields("claim_token" to JsonPrimitive(KeyCrypto.encode(KeyCrypto.bytes())),"commands" to JsonArray(emptyList())))
+                    if(input.bool("include_queue"))result=result.with("queue" to fields("config" to config,"pending" to JsonPrimitive(if(stored==null)1 else 0),"operations" to JsonArray(emptyList())))
+                    if(input.bool("claim_operations")) {result=result.with("operation" to if(!offered) {offered=true;claim}else JsonNull)}
+                    result
+                }
+                "/api/v1/queue/finish"->{
+                    finishes++;assertNotNull(stored);assertFalse(input["result"]!!.jsonObject.bool("isError"))
+                    if(finishes==1)return@MockEngine respond("{\"error\":\"lost_finish_response\"}",HttpStatusCode.InternalServerError,headersOf(HttpHeaders.ContentType,"application/json"))
+                    fields("operation_id" to claim["operation_id"]!!,"status" to JsonPrimitive("succeeded"),"has_more" to JsonPrimitive(false))
+                }
+                else->error("Unexpected queue test request ${request.url.encodedPath}")
+            }
+            respond(response.toString(),HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+        }).use { api->
+            app.api=api;app.sync=SyncController(app);assertFalse(app.sync.run())
+            assertEquals(1,writes);assertEquals(1,finishes);assertEquals("completed",first.repo.dao.operation(claim.string("operation_id"))!!.state)
+            assertNotNull(first.repo.dao.meta("queue-claim"));reopen(first);app.api=api
+            assertTrue(app.sync.run());assertEquals(1,writes);assertEquals(2,finishes)
+            assertNull(first.repo.dao.meta("queue-claim"));assertNull(first.repo.dao.meta("queue-grant:${claim.string("operation_id")}"));assertTrue(first.repo.dao.pendingBatch().isEmpty())
+            val row=first.repo.dao.get("task:${McpExecutor.recordId(claim.string("operation_id"),"task")}")!!
+            assertEquals(1L,row.serverVersion);assertEquals("private offline task",first.repo.parsed(row).string("title"))
+        }
+        select(first)
+    }
+    @Test fun corruptQueuePayloadFailsWithoutCommittingTheSyncPage(): Unit=runBlocking {
+        val (_,config)=queueConfig();first.repo.dao.putMeta(SyncMeta("queue-config",config.toString()))
+        val original=queuedClaim(config,"memos.add",fields("body" to JsonPrimitive("never decrypted")))
+        val envelope=original["envelope"]!!.jsonObject;val bytes=KeyCrypto.decode(envelope.string("ciphertext"));bytes[0]=(bytes[0].toInt() xor 1).toByte()
+        val claim=original.with("envelope" to envelope.with("ciphertext" to JsonPrimitive(KeyCrypto.encode(bytes))))
+        val remote=remoteMemo("page must be retried");var failures=0
+        Api(first.vault,MockEngine {request->
+            val response=when(request.url.encodedPath) {
+                "/api/v1/sync"->page(1,listOf(sequence(remote,1))).with(
+                    "devices" to JsonArray(listOf(fields("id" to JsonPrimitive(first.deviceId)))),
+                    "claim" to fields("claim_token" to JsonPrimitive(KeyCrypto.encode(KeyCrypto.bytes())),"commands" to JsonArray(emptyList())),
+                    "queue" to fields("config" to config,"pending" to JsonPrimitive(1),"operations" to JsonArray(emptyList())),"operation" to claim)
+                "/api/v1/queue/finish"->{
+                    val input=KeyCrypto.json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                    assertEquals(claim.string("operation_id"),input.string("operation_id"));assertEquals(claim.string("lease_token"),input.string("lease_token"))
+                    assertEquals("queue_decryption_failed",input["result"]!!.jsonObject.string("error"));failures++
+                    fields("status" to JsonPrimitive("failed"),"has_more" to JsonPrimitive(false))
+                }
+                else->error("Unexpected corruption test request")
+            }
+            respond(response.toString(),HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+        }).use {api->
+            app.api=api;app.sync=SyncController(app);assertFalse(app.sync.run());assertEquals(1,failures)
+            assertNull(first.repo.dao.meta("cursor"));assertNull(first.repo.dao.meta("queue-claim"));assertNull(first.repo.dao.get("memo:${remote.string("id")}"))
+        }
+        select(first)
+    }
+    @Test fun expiredLocalLeaseRemovesItsEncryptedClaimAndUncommittedCreation(): Unit=runBlocking {
+        val (_,config)=queueConfig();val valid=queuedClaim(config,"memos.add",fields("body" to JsonPrimitive("unconfirmed offline memo")))
+        val claim=valid.with("lease_until" to JsonPrimitive(System.currentTimeMillis()-1));val id=claim.string("operation_id")
+        first.repo.dao.putMeta(SyncMeta("queue-config",config.toString()));app.queue.savePage(null,claim)
+        val row=first.repo.edit("memo",fields=fields("body" to JsonPrimitive("unconfirmed offline memo")),operationId=id)
+        assertTrue(app.queue.drain());assertNull(first.repo.dao.get(row.recordKey));assertNull(first.repo.dao.pending(row.recordKey))
+        for(key in listOf("queue-claim","queue-grant:$id","queue-before:$id"))assertNull(first.repo.dao.meta(key))
+    }
+    @Test fun firstSyncRegistersOnlyAnEncryptedPrivateKeyAndDisabledConfigStaysDisabled(): Unit=runBlocking {
+        var registrations=0;var config: JsonObject?=null
+        Api(first.vault,MockEngine {request->
+            val input=KeyCrypto.json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+            val response=when(request.url.encodedPath) {
+                "/api/v1/sync"->page(0,emptyList()).with("devices" to JsonArray(listOf(fields("id" to JsonPrimitive(first.deviceId)))),
+                    "claim" to fields("claim_token" to JsonPrimitive(KeyCrypto.encode(KeyCrypto.bytes())),"commands" to JsonArray(emptyList())),
+                    "queue" to fields("config" to (config ?: JsonNull),"pending" to JsonPrimitive(0),"operations" to JsonArray(emptyList())),"operation" to JsonNull)
+                "/api/v1/queue/keys"->{
+                    registrations++;assertFalse(input.containsKey("private_key"));assertFalse(input["wrapped_private"]!!.jsonObject.containsKey("private_key"))
+                    assertEquals(setOf("key_id","public_key","wrapped_private","signature"),input.keys)
+                    assertTrue(KeyCrypto.verify(first.vault.read().signingPublic!!,QueueCrypto.keyMessage(origin,owner,first.vault.read().expectedKeyId!!,input),input.string("signature")))
+                    config=input.with("enabled" to JsonPrimitive(true),"revision" to JsonPrimitive(1));fields("config" to config!!)
+                }
+                else->error("Unexpected registration test request")
+            }
+            respond(response.toString(),HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+        }).use {api->
+            app.api=api;app.sync=SyncController(app);assertTrue(app.sync.run());assertEquals(1,registrations);assertTrue(app.queue.ready())
+            config=config!!.with("enabled" to JsonPrimitive(false),"revision" to JsonPrimitive(2));assertTrue(app.sync.run());assertFalse(app.queue.ready());assertEquals(1,registrations)
+        }
+        select(first)
+    }
+    @Test fun logoutWaitsForKeyRegistrationAndErasesItsLateConfiguration(): Unit=runBlocking {
+        val (_,config)=queueConfig();first.repo.dao.putMeta(SyncMeta("queue-config","null"))
+        val started=CompletableDeferred<Unit>();val release=CompletableDeferred<Unit>();val paths=mutableListOf<String>()
+        Api(first.vault,MockEngine {request->
+            paths.add(request.url.encodedPath)
+            val response=when(request.url.encodedPath) {
+                "/api/v1/queue/keys"->{started.complete(Unit);release.await();fields("config" to config)}
+                "/api/v1/logout"->fields("signed_out" to JsonPrimitive(true))
+                else->error("Unexpected logout race request")
+            }
+            respond(response.toString(),HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+        }).use {api->
+            app.api=api
+            withTimeout(15000) {
+                val preparing=async {app.queue.prepare()};started.await()
+                val logout=async {app.logout()};delay(50)
+                assertFalse(logout.isCompleted);assertEquals(listOf("/api/v1/queue/keys"),paths)
+                release.complete(Unit);preparing.await();logout.await()
+            }
+            assertEquals(listOf("/api/v1/queue/keys","/api/v1/logout"),paths)
+            assertFalse(first.vault.ready());assertNull(first.repo.dao.meta("queue-config"));assertNull(app.queue.information.value)
+        }
+        select(first)
+    }
+    @Test fun aLostQueueLeaseRestoresRemoteStateAndRemovesStagedChangesAndGrant(): Unit=runBlocking {
+        val (_,config)=queueConfig();val task=first.repo.edit("task",fields=fields("title" to JsonPrimitive("current remote task"),"notes" to JsonPrimitive("remote")))
+        val (original,wire)=prepare(first,task);val current=record(wire);first.repo.merge(current,original.operationId)
+        val claim=queuedClaim(config,"tasks.update",fields("id" to JsonPrimitive(task.id),"notes" to JsonPrimitive("stale queued change")))
+        val id=claim.string("operation_id");first.repo.dao.putMeta(SyncMeta("queue-grant:$id",claim.toString()))
+        first.repo.edit("task",task.id,fields("notes" to JsonPrimitive("stale queued change")),operationId=id)
+        first.repo.dao.putOperation(McpOperation(id,"tasks.update","hash","{\"isError\":false}","pending",id))
+        val pending=first.repo.dao.pending(task.recordKey)!!;assertEquals(claim.string("lease_token"),first.repo.mutation(pending).string("queue_token"))
+        app.sync.applyPage(page(0,emptyList(),conflicts=listOf(conflict(pending,current).with("reason" to JsonPrimitive("queue_lease_lost")))),listOf(pending),0)
+        assertNull(first.repo.dao.pending(task.recordKey));assertNull(first.repo.dao.meta("queue-grant:$id"))
+        assertEquals("remote",first.repo.parsed(first.repo.dao.get(task.recordKey)!!).string("notes"));assertEquals("queue_lost",first.repo.dao.operation(id)!!.state)
+        val creation=queuedClaim(config,"memos.add",fields("body" to JsonPrimitive("never committed")));val creationId=creation.string("operation_id")
+        first.repo.dao.putMeta(SyncMeta("queue-grant:$creationId",creation.toString()))
+        val local=first.repo.edit("memo",fields=fields("body" to JsonPrimitive("never committed")),operationId=creationId)
+        val sent=first.repo.dao.pending(local.recordKey)!!
+        app.sync.applyPage(page(0,emptyList(),conflicts=listOf(fields("mutation_id" to JsonPrimitive(creationId),"current" to JsonNull,"reason" to JsonPrimitive("queue_lease_lost")))),listOf(sent),0)
+        assertNull(first.repo.dao.get(local.recordKey));assertNull(first.repo.dao.pending(local.recordKey))
     }
 
     @Test fun corruptTailRejectsWholePageIncludingAcceptedOutboxAndLedgerUntilCorrected(): Unit = runBlocking {
@@ -341,5 +516,76 @@ class SyncSafetyTest {
         assertEquals(foreignId,correctlyDelivered.first); assertEquals(second.deviceId,correctlyDelivered.second.string("target_device_id"))
         assertEquals(row.id,correctlyDelivered.second.string("id"))
         assertFalse(second.repo.dao.executed(foreignId))
+    }
+    @Test fun idleSyncUsesOneCombinedRequestAndStoresDevicesOnlyWithValidPage(): Unit=runBlocking {
+        val paths=mutableListOf<String>()
+        val devices=JsonArray(listOf(first.deviceId,second.deviceId).sorted().map { fields("id" to JsonPrimitive(it)) })
+        Api(first.vault,MockEngine { request ->
+            paths.add(request.url.encodedPath)
+            assertEquals("/api/v1/sync",request.url.encodedPath)
+            val response=page(0,emptyList()).with("devices" to devices,"claim" to fields("claim_token" to JsonPrimitive(KeyCrypto.encode(KeyCrypto.bytes())),"commands" to JsonArray(emptyList())))
+            respond(response.toString(),HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+        }).use { api ->
+            app.api=api;app.sync=SyncController(app)
+            assertTrue(app.sync.run());assertEquals(listOf("/api/v1/sync"),paths)
+            assertEquals(listOf(first.deviceId,second.deviceId).sorted(),first.repo.deviceIds())
+        }
+        select(first)
+    }
+    @Test fun invalidCombinedClaimCannotCommitRecordsCursorDevicesOrOutbox(): Unit=runBlocking {
+        val row=first.repo.edit("task",fields=fields("title" to JsonPrimitive("private unacknowledged task")))
+        val (sent,mutation)=prepare(first,row);val committed=record(mutation)
+        val foreign=mutation["commands"]!!.jsonArray.map {it.jsonObject}.single {it.string("device_id")==second.deviceId}
+        val beforeDevices=first.repo.dao.meta("device_ids")
+        Api(first.vault,MockEngine {
+            val response=page(1,listOf(sequence(committed,1)),listOf(accepted(committed))).with(
+                "devices" to JsonArray(listOf(fields("id" to JsonPrimitive(first.deviceId)))),
+                "claim" to fields("claim_token" to JsonPrimitive(KeyCrypto.encode(KeyCrypto.bytes())),"commands" to JsonArray(listOf(fields("id" to foreign["id"]!!,"envelope" to foreign["envelope"]!!)))))
+            respond(response.toString(),HttpStatusCode.OK,headersOf(HttpHeaders.ContentType,"application/json"))
+        }).use { api ->
+            app.api=api;app.sync=SyncController(app);assertFalse(app.sync.run())
+            assertNull(first.repo.dao.meta("cursor"));assertEquals(sent.operationId,first.repo.dao.pending(row.recordKey)!!.operationId)
+            assertEquals(0L,first.repo.dao.get(row.recordKey)!!.serverVersion);assertEquals(beforeDevices,first.repo.dao.meta("device_ids"))
+        }
+        select(first)
+    }
+    @Test fun retentionErasesBodiesAndSavedResultsAndOfflineEditsCannotRestoreThem(): Unit=runBlocking {
+        val now=System.currentTimeMillis();val secret="private-expired-task-${UUID.randomUUID()}"
+        val row=first.repo.edit("task",fields=fields("title" to JsonPrimitive(secret),"notes" to JsonPrimitive(secret),"url" to JsonPrimitive("https://example.com/$secret"),"completed_at" to JsonPrimitive(now-RetentionPolicy.KEEP_MS)))
+        val (sent,mutation)=prepare(first,row);val original=record(mutation)
+        first.repo.merge(original,sent.operationId);second.repo.merge(original)
+        first.repo.dao.putOperation(McpOperation(UUID.randomUUID().toString(),"tasks.list","hash",fields("isError" to JsonPrimitive(false),"output" to JsonArray(listOf(fields("id" to JsonPrimitive(row.id),"title" to JsonPrimitive(secret))))).toString(),"completed"))
+        second.repo.edit("task",row.id,fields("notes" to JsonPrimitive("offline stale secret")))
+        val (offlineSent,_)=prepare(second,second.repo.dao.get(row.recordKey)!!)
+        assertEquals(1,first.repo.purgeExpired(now));val pending=first.repo.dao.pending(row.recordKey)!!
+        assertEquals("[]",pending.commandsJson);assertFalse(pending.json.contains(secret))
+        val purge=first.repo.mutation(pending);assertTrue(purge.bool("purge_history"))
+        reopen(first);assertEquals(purge,first.repo.mutation(first.repo.dao.pending(row.recordKey)!!))
+        val removed=record(purge)
+        app.sync.applyPage(page(2,listOf(sequence(removed,2)),listOf(accepted(removed))),listOf(pending),0)
+        assertNull(first.repo.dao.pending(row.recordKey));assertEquals(2L,first.repo.dao.get(row.recordKey)!!.serverVersion)
+        select(second)
+        app.sync.applyPage(page(2,listOf(sequence(removed,2)),conflicts=listOf(conflict(offlineSent,removed).with("retired" to JsonPrimitive(true)))),listOf(offlineSent),0)
+        for(client in clients) {
+            assertNull(client.repo.dao.pending(row.recordKey));val data=client.repo.parsed(client.repo.dao.get(row.recordKey)!!)
+            assertTrue(RetentionPolicy.purged(data));assertFalse(data.toString().contains(secret));assertFalse(data.toString().contains("offline stale secret"))
+            client.repo.merge(original);assertEquals(data,client.repo.parsed(client.repo.dao.get(row.recordKey)!!))
+        }
+        select(first)
+        val operations=first.db.openHelper.readableDatabase.query("SELECT outputResult FROM mcp_operations")
+        operations.use { while(it.moveToNext())assertFalse(it.getString(0).contains(secret)) }
+        assertThrows(IllegalStateException::class.java) { runBlocking { first.repo.edit("task",row.id,fields("completed_at" to JsonNull)) } }
+    }
+    @Test fun reopeningTaskOnAnotherDeviceCancelsAnUncommittedRetentionDecision(): Unit=runBlocking {
+        val now=System.currentTimeMillis()
+        val row=first.repo.edit("task",fields=fields("title" to JsonPrimitive("reopened task"),"completed_at" to JsonPrimitive(now-RetentionPolicy.KEEP_MS)))
+        val (sent,mutation)=prepare(first,row);val original=record(mutation)
+        first.repo.merge(original,sent.operationId);second.repo.merge(original)
+        assertEquals(1,first.repo.purgeExpired(now));val purgePending=first.repo.dao.pending(row.recordKey)!!
+        second.repo.edit("task",row.id,fields("completed_at" to JsonNull))
+        val (_,update)=prepare(second,second.repo.dao.get(row.recordKey)!!);val reopened=record(update)
+        app.sync.applyPage(page(2,listOf(sequence(reopened,2)),conflicts=listOf(conflict(purgePending,reopened))),listOf(purgePending),0)
+        assertNull(first.repo.dao.pending(row.recordKey));val restored=first.repo.parsed(first.repo.dao.get(row.recordKey)!!)
+        assertFalse(RetentionPolicy.purged(restored));assertEquals(JsonNull,restored["completed_at"]);assertEquals("reopened task",restored.string("title"))
     }
 }

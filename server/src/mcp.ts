@@ -5,24 +5,37 @@ import { z } from 'zod';
 import { authenticateMcp } from './auth';
 import { id, option, taskUrl } from './content';
 import type { RelayResult } from './sync-hub';
+import { OperationQueue } from './queue';
 import { type AuthContext, type Env, HttpError, json, type McpProps, origin } from './types';
 
 const text=z.string().max(16000);const required=text.trim().min(1);const limit=z.number().int().min(1).max(200).default(50);
 const empty=z.object({});const idInput=z.object({id});
 type Scheduler=(work:Promise<unknown>)=>void;
 export function buildServer(env:Env,auth:AuthContext,_schedule?:Scheduler,epoch?:number):McpServer{
-  const server=new McpServer({name:'dev.pexisgle.anmm',version:'1.0.0-test'});
+  const server=new McpServer({name:'dev.pexisgle.anmm',version:'1.0.1-test'});
   function tool<T extends z.ZodType>(name:string,description:string,inputSchema:T,write:boolean){
     const scope=write?'anmm:write':'anmm:read';const securitySchemes=[{type:'oauth2',scopes:[scope]}];
-    server.registerTool(name,{description,inputSchema,annotations:{readOnlyHint:!write,destructiveHint:write,openWorldHint:false},_meta:{securitySchemes}} as never,async(raw:unknown)=>{
+    const queuedWrite=write&&!name.startsWith('operations.');
+    const schema=queuedWrite?(inputSchema as unknown as z.ZodObject).extend({request_id:id.optional()}):inputSchema;
+    const detail=queuedWrite?description+' With the encrypted queue enabled, queued/running means accepted, not executed. Use operations.get to check completion; reuse request_id for safe retries.':description;
+    server.registerTool(name,{description:detail,inputSchema:schema,annotations:{readOnlyHint:!write,destructiveHint:write,openWorldHint:false},_meta:{securitySchemes}} as never,async(raw:unknown)=>{
       if(!auth.scopes.includes(scope))return {isError:true,content:[{type:'text' as const,text:'Additional authorization required.'}],_meta:{'mcp/www_authenticate':[
         'Bearer resource_metadata="'+origin(env)+'/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", scope="'+scope+'"'
       ]}};
       try {
-        const args=inputSchema.parse(raw);
+        const parsed=schema.parse(raw) as Record<string,unknown>;const {request_id:requestId,...args}=parsed;
         const grantEpoch=epoch??(await env.DB.prepare('SELECT mcp_epoch FROM accounts WHERE owner_id=?').bind(auth.ownerId).first<{mcp_epoch:number}>())?.mcp_epoch;
         if(grantEpoch===undefined)throw new HttpError(401,'connection_revoked');
-        const result=JSON.parse(await env.SYNC.getByName(auth.ownerId).invoke(name,JSON.stringify(args),auth.scopes,grantEpoch)) as RelayResult;
+        await authenticateMcp(env,{v:1,ownerId:auth.ownerId,epoch:grantEpoch,scopes:auth.scopes});
+        const queue=new OperationQueue(env,auth);let result:RelayResult;
+        if(name==='operations.get'){await queue.expire();result={isError:false,output:await queue.get(args.operation_id as string)};}
+        else if(name==='operations.list'){await queue.expire();result={isError:false,output:await queue.list(args.limit as number)};}
+        else if(name==='operations.cancel'){result={isError:false,output:await queue.cancel(args.operation_id as string)};await env.SYNC.getByName(auth.ownerId).hint();}
+        else {
+          const queued=queuedWrite?await queue.enqueue(name,args,grantEpoch,requestId as string|undefined):null;
+          result=JSON.parse(queued?await env.SYNC.getByName(auth.ownerId).waitQueue(auth.ownerId,queued.operation_id,auth.scopes,grantEpoch):
+            await env.SYNC.getByName(auth.ownerId).invoke(name,JSON.stringify(args),auth.scopes,grantEpoch)) as RelayResult;
+        }
         return {isError:result.isError,content:[{type:'text' as const,text:result.isError?(result.error??'operation_failed'):JSON.stringify(result.output)}]};
       } catch(error) {
         const code=error instanceof HttpError?error.code:error instanceof z.ZodError?'invalid_arguments':'operation_failed';
@@ -30,6 +43,9 @@ export function buildServer(env:Env,auth:AuthContext,_schedule?:Scheduler,epoch?
       }
     });
   }
+  tool('operations.get','Get the status of a queued operation. No decrypted content is returned.',z.object({operation_id:id}),false);
+  tool('operations.list','List recent queued operations and the pending count.',z.object({limit}),false);
+  tool('operations.cancel','Cancel an operation that has not committed. Completed changes are not undone.',z.object({operation_id:id}),true);
   const notificationList=z.object({limit,offset:z.number().int().min(0).default(0),include_dismissed:z.boolean().default(false),source_device_id:id.optional()});
   const taskFields={title:required,notes:text.default(''),url:taskUrl.default(null),priority:z.number().int().min(0).max(9).default(0),due_at:z.number().int().nonnegative().nullable().default(null)};
   const alarmFields={label:text,trigger_at:z.number().int().positive(),repeat_rule:z.enum(['once','daily','weekly']),enabled:z.boolean(),priority:z.number().int().min(0).max(3),alert_mode:z.enum(['auto','notification','vibration','alarm'])};

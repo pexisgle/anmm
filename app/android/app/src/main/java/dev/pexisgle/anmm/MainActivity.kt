@@ -210,6 +210,7 @@ class MainActivity : ComponentActivity() {
                 LogoutButton(busy) {confirm="logout"}
             }
             SectionCard("同期") {StatusPill(status,Icons.Filled.Sync);Text(realtime,style=MaterialTheme.typography.bodyMedium);OutlinedButton(enabled=!busy,onClick={launch {app.sync.run()}},modifier=Modifier.fillMaxWidth()){Text("今すぐ同期")}}
+            McpQueueSettings(app.queue,!busy) { action->launch {action()} }
             SectionCard("暗号鍵と接続","暗号鍵はこの端末に保護して保存されています。再インストールする前に、復旧用鍵ファイルを保管してください。") {
                 OutlinedButton(onClick={recovery=!recovery},modifier=Modifier.fillMaxWidth()) {Text(if(recovery)"鍵ファイルの操作を閉じる"else"復旧用鍵ファイルを保存・取り込む")}
                 if(recovery)RecoveryControls(true)

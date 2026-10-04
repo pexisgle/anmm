@@ -14,6 +14,10 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
             check(vault.ready()) { "login_and_key_required" }
             ContentValidation.id(id); ContentValidation.id(operationId)
             val key = "$kind:$id"; val prior = dao.get(key); val old = prior?.let(::parsed) ?: JsonObject(nowFields())
+            if(dao.meta("queue-grant:$operationId")!=null && dao.meta("queue-before:$operationId")==null) {
+                dao.putMeta(SyncMeta("queue-before:$operationId",prior?.let {buildJsonObject {put("kind",it.kind);put("id",it.id);put("data",parsed(it));put("version",it.serverVersion)}}?.toString() ?: "null"))
+            }
+            check(!RetentionPolicy.purged(old)) { "record_retired" }
             val pending = dao.pending(key)
             check(!requireClean || pending == null) { "revision_conflict" }
             check(pending == null || dao.operation(pending.operationId)?.state != "pending") { "revision_conflict" }
@@ -78,6 +82,11 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
         buildJsonObject {
             put("kind",pending.kind); put("id",pending.id); put("base_version",pending.baseVersion); put("mutation_id",pending.operationId)
             put("envelope",envelope); put("commands",commands)
+            dao.meta("queue-grant:${pending.operationId}")?.let { put("queue_token",KeyCrypto.json.parseToJsonElement(it).jsonObject.string("lease_token")) }
+            if(RetentionPolicy.purged(data)) {
+                require(pending.baseVersion>0 && commands.isEmpty()) { "invalid_retention" }
+                put("purge_history",true)
+            }
         }
     }
     fun decrypt(record: JsonObject): JsonObject {
@@ -95,6 +104,15 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
     internal suspend fun mergeDecrypted(record: JsonObject, acknowledge: String? = null, acceptedCommands: Set<String> = emptySet()) {
         val kind = record.string("kind"); val id = record.string("id"); val version = record.long("version"); val key = "$kind:$id"; val data = record["data"]!!.jsonObject
         db.withTransaction {
+            val previous=dao.get(key)
+            if(previous != null && (previous.serverVersion>version || (RetentionPolicy.purged(parsed(previous)) && dao.pending(key)==null && !RetentionPolicy.purged(data))))return@withTransaction
+            if(RetentionPolicy.purged(data)) {
+                dao.pending(key)?.let { dao.operationState(it.operationId,"conflict") }
+                dao.removePendingKey(key)
+                dao.put(LocalRecord(key,kind,id,data.toString(),version))
+                dao.eraseOperationResults(id)
+                return@withTransaction
+            }
             val ack = acknowledge ?: record.string("mutation_id").takeIf { dao.pending(key)?.operationId == it }
             if (ack != null) { dao.removePending(ack); dao.operationState(ack,"completed"); if(kind == "question") dao.removeAnswer(id) }
             val prior = dao.get(key); val pending = dao.pending(key)
@@ -125,6 +143,44 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
             }
             dao.removePendingKey(pending.recordKey); if(pending.kind == "question") dao.removeAnswer(pending.id)
         }
+    }
+    suspend fun purgeExpired(now: Long = System.currentTimeMillis()): Int = db.withTransaction {
+        check(vault.ready()) { "login_and_key_required" }
+        val last=dao.meta("retention_scan_at")?.toLongOrNull() ?: 0
+        if(last>0 && now>=last && now-last<RetentionPolicy.SCAN_INTERVAL_MS)return@withTransaction 0
+        var count=0
+        for(kind in listOf("notification","task")) for(row in dao.list(kind)) {
+            // Never overwrite an unsent edit or unresolved conflict. Check only
+            // after downloading the current server state to avoid stale expiry.
+            if(row.serverVersion==0L || dao.pending(row.recordKey)!=null || !RetentionPolicy.due(kind,parsed(row),now))continue
+            val data=RetentionPolicy.tombstone(kind,now)
+            dao.put(row.copy(json=data.toString()))
+            dao.putPending(PendingMutation(row.recordKey,kind,row.id,UUID.randomUUID().toString(),data.toString(),row.serverVersion))
+            dao.eraseOperationResults(row.id)
+            count++
+        }
+        dao.putMeta(SyncMeta("retention_scan_at",now.toString()))
+        count
+    }
+    internal suspend fun cancelPurge(record: JsonObject, operationId: String) {
+        val key="${record.string("kind")}:${record.string("id")}"; val pending=dao.pending(key) ?: return
+        if(pending.operationId!=operationId || !RetentionPolicy.purged(KeyCrypto.json.parseToJsonElement(pending.json).jsonObject))return
+        dao.removePendingKey(key)
+        dao.put(LocalRecord(key,pending.kind,pending.id,record["data"]!!.toString(),record.long("version")))
+    }
+    internal suspend fun discardQueued(operationId: String,current: JsonObject? = null,useBackup: Boolean = false) = db.withTransaction {
+        val pending=dao.pendingOperation(operationId)
+        if(pending!=null) {
+            val restored=if(current!=null)current else if(pending.conflictJson!=null&&pending.conflictVersion!=null&&pending.conflictVersion>0)buildJsonObject {
+                put("kind",pending.kind);put("id",pending.id);put("version",pending.conflictVersion);put("data",KeyCrypto.json.parseToJsonElement(pending.conflictJson))
+            } else if(useBackup)dao.meta("queue-before:$operationId")?.let {KeyCrypto.json.parseToJsonElement(it) as? JsonObject} else null
+            dao.removePending(operationId)
+            val prior=dao.get(pending.recordKey)
+            if(restored!=null && (prior==null || prior.serverVersion<=restored.long("version")))dao.put(LocalRecord(pending.recordKey,pending.kind,pending.id,restored["data"]!!.toString(),restored.long("version")))
+            else if(restored==null)dao.removeRecord(pending.recordKey)
+        }
+        dao.operationState(operationId,"queue_lost")
+        dao.removeMeta("queue-before:$operationId");dao.removeMeta("queue-grant:$operationId")
     }
     suspend fun answer(id: String, selected: List<String>, text: String?) {
         db.withTransaction {

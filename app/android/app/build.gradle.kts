@@ -29,7 +29,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("anmmVersionCode").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("anmmVersion").orElse("1.0.0-test").get()
+        versionName = providers.gradleProperty("anmmVersion").orElse("1.0.1-test").get()
         buildConfigField("String", "SERVER_ORIGIN", "\"https://anmm.pexisgle.dev\"")
         manifestPlaceholders["appHost"] = "anmm.pexisgle.dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

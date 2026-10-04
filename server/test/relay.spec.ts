@@ -34,6 +34,20 @@ async function fixture(count = 2) {
 }
 
 describe('account MCP relay',() => {
+  it('can omit the uploader from sync hints while still checking revoked peers',async()=>{
+    const f=await fixture(2);
+    await runInDurableObject(f.hub,async(instance:SyncHub,state)=>{
+      const sockets=state.getWebSockets();const own=sockets.find(s=>s.deserializeAttachment().deviceId===f.ids[0])!;
+      const peer=sockets.find(s=>s!==own)!;
+      const ownSend=vi.spyOn(own,'send');const peerSend=vi.spyOn(peer,'send');
+      try {await instance.hint(f.ids[0]);expect(ownSend).not.toHaveBeenCalled();expect(peerSend).toHaveBeenCalledOnce();}
+      finally {ownSend.mockRestore();peerSend.mockRestore();}
+    });
+    await env.DB.prepare('UPDATE devices SET revoked=1 WHERE id=?').bind(f.ids[1]).run();
+    await f.hub.hint(f.ids[0]);
+    await runInDurableObject(f.hub,async(_instance,state)=>{expect(state.getWebSockets().filter(s=>s.readyState===WebSocket.OPEN)).toHaveLength(1);});
+    await f.close();
+  });
   it('normalizes reserved close codes and resolves granted work even when close throws',async() => {
     for(const code of [1005,1006,1015]) expect(normalizeCloseCode(code)).toBe(1000);
     expect(normalizeCloseCode(1008)).toBe(1008);
@@ -150,7 +164,7 @@ describe('account MCP relay',() => {
         const response = await transport.handleRequest(new Request('https://test.example/mcp',{method:'POST',headers:{'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})})); return await response.json<any>();
       } finally { await server.close(); }
     };
-    const listed = await request('tools/list',{}); expect(listed.result.tools).toHaveLength(27);
+    const listed = await request('tools/list',{}); expect(listed.result.tools).toHaveLength(30);
     const task = listed.result.tools.find((v:any) => v.name === 'tasks.update'); expect(task.inputSchema.properties.url).toBeDefined(); expect(task.description).toContain('Omit url');
     const denied = await request('tools/call',{name:'tasks.create',arguments:{title:'private'}}); expect(denied.result.isError).toBe(true); expect(denied.result._meta['mcp/www_authenticate'][0]).toContain('insufficient_scope');
     expect(f.queues[0].some(v => v.type === 'mcp_offer')).toBe(false);

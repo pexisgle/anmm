@@ -1,6 +1,7 @@
 import { type Env, HttpError } from './types';
 
-export const APK_KEY = 'v1.0.0-test/ANMM.apk';
+export const APK_VERSION = '1.0.0-test';
+export const APK_KEY = `v${APK_VERSION}/ANMM.apk`;
 type ApkMetadata = { sha256: string; size: number };
 
 export async function downloadApk(request: Request, env: Env): Promise<Response> {
@@ -12,7 +13,7 @@ export async function downloadApk(request: Request, env: Env): Promise<Response>
   }
   const headers = {
     'content-type': 'application/vnd.android.package-archive',
-    'content-disposition': 'attachment; filename="ANMM-v1.0.0-test.apk"',
+    'content-disposition': `attachment; filename="ANMM-v${APK_VERSION}.apk"`,
     'content-length': String(metadata.size),
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',

@@ -18,10 +18,10 @@ class NotificationCollector : NotificationListenerService() {
     override fun onDestroy() {if(instance===this)instance=null;super.onDestroy()}
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val app=application as AnmmApplication;if(!shouldCollectNotification(sbn.packageName,packageName,sbn.isOngoing)||!app.vault.ready())return
-        app.scope.launch {try {mutex.withLock {collect(app,sbn)};SyncWorker.now(app)}catch(error: Exception){if(error is CancellationException)throw error}}
+        app.scope.launch {try {if(mutex.withLock {collect(app,sbn)})SyncWorker.notifications(app)}catch(error: Exception){if(error is CancellationException)throw error}}
     }
-    private suspend fun collect(app: AnmmApplication,sbn: StatusBarNotification) {
-        if(!shouldCollectNotification(sbn.packageName,packageName,sbn.isOngoing))return
+    private suspend fun collect(app: AnmmApplication,sbn: StatusBarNotification): Boolean {
+        if(!shouldCollectNotification(sbn.packageName,packageName,sbn.isOngoing)||sbn.postTime<=System.currentTimeMillis()-RetentionPolicy.KEEP_MS)return false
         val device=app.vault.read().deviceId
         val prior=app.repository.dao.list("notification").firstOrNull {val data=app.repository.parsed(it);data.string("source_key")==sbn.key&&data.string("source_device_id")==device}
         val extras=sbn.notification.extras
@@ -31,8 +31,9 @@ class NotificationCollector : NotificationListenerService() {
             put("source_device_id",device);put("source_key",sbn.key);put("package_name",sbn.packageName);put("app_name",appName.take(256))
             put("title",extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().take(16000));put("body",body);put("posted_at",sbn.postTime);put("dismissed_at",JsonNull)
         }
-        if(prior!=null&&fields.all {(key,value)->app.repository.parsed(prior)[key]==value})return
+        if(prior!=null&&fields.all {(key,value)->app.repository.parsed(prior)[key]==value})return false
         app.repository.edit("notification",prior?.id?:java.util.UUID.randomUUID().toString(),fields)
+        return true
     }
     private suspend fun snapshotActive() {
         val app=application as AnmmApplication;if(!app.vault.ready())return
@@ -45,7 +46,7 @@ class NotificationCollector : NotificationListenerService() {
                 if(data.string("source_device_id")==device&&data.string("package_name")!=packageName&&data.absent("deleted_at")&&data.absent("dismissed_at")&&data.string("source_key") !in keys)
                     app.repository.edit("notification",row.id,buildJsonObject {put("dismissed_at",System.currentTimeMillis())})
             }
-        };SyncWorker.now(app)
+        };SyncWorker.notifications(app)
     }
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         val app=application as AnmmApplication;if(sbn.packageName==packageName||!app.vault.ready())return
@@ -53,7 +54,7 @@ class NotificationCollector : NotificationListenerService() {
             app.repository.dao.list("notification").firstOrNull {val data=app.repository.parsed(it);data.string("source_key")==sbn.key&&data.string("source_device_id")==app.vault.read().deviceId}?.let {row->
                 if(app.repository.parsed(row).absent("dismissed_at"))app.repository.edit("notification",row.id,buildJsonObject {put("dismissed_at",System.currentTimeMillis())})
             }
-        };SyncWorker.now(app)}catch(error: Exception){if(error is CancellationException)throw error}}
+        };SyncWorker.notifications(app)}catch(error: Exception){if(error is CancellationException)throw error}}
     }
     companion object {
         @Volatile var instance: NotificationCollector?=null

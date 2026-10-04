@@ -53,6 +53,10 @@ object ContentValidation {
         require(kind in kinds) { "invalid_kind" }
         val f = Fields(data)
         f.number("created_at"); f.number("updated_at"); f.number("deleted_at",nullable=true)
+        if(data.containsKey("purged_at")) {
+            f.number("purged_at",min=1.0)
+            require(kind in setOf("task","notification")) { "invalid_retention" }
+        }
         when(kind) {
             "notification" -> { f.id("source_device_id"); f.string("source_key",2048); f.string("package_name",min=1,trim=true); f.string("app_name",256,default=""); f.string("title"); f.string("body"); f.number("posted_at"); f.number("dismissed_at",nullable=true) }
             "task" -> { f.string("title",min=1,trim=true); f.string("notes",default=""); f.url(); f.number("priority",max=9.0,default=JsonPrimitive(0)); f.number("due_at",nullable=true); f.number("completed_at",nullable=true) }
@@ -81,7 +85,9 @@ object ContentValidation {
             }
             "device" -> f.string("name",120,1)
         }
-        return JsonObject(f.output)
+        val result=JsonObject(f.output)
+        if(RetentionPolicy.purged(result)) require(result == RetentionPolicy.tombstone(kind,result.long("purged_at"))) { "invalid_retention" }
+        return result
     }
     fun command(data: JsonObject, expectedRecipient: String? = null): JsonObject {
         val f = Fields(data); f.enum("action",setOf("refresh","dismiss","notify")); f.enum("kind",kinds); f.id("id")

@@ -28,6 +28,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
     @Query("SELECT * FROM mcp_operations WHERE operationId=:id") suspend fun operation(id: String): McpOperation?
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun putOperation(row: McpOperation)
     @Query("UPDATE mcp_operations SET state=:state WHERE mutationId=:id") suspend fun operationState(id: String, state: String)
+    @Query("DELETE FROM mcp_operations WHERE operationId=:id") suspend fun removeOperation(id: String)
+    // Keep operation IDs/hashes for deduplication while dropping saved results
+    // that contain a retired record (including multi-record list/search results).
+    @Query("UPDATE mcp_operations SET outputResult='{\"isError\":true,\"error\":\"result_expired\"}',state='completed' WHERE instr(outputResult,:recordId)>0") suspend fun eraseOperationResults(recordId: String)
     @Query("DELETE FROM mcp_operations") suspend fun clearOperations()
     @Query("SELECT * FROM outbox WHERE conflictJson IS NULL LIMIT 50") suspend fun pendingBatch(): List<PendingMutation>
     @Query("SELECT * FROM outbox WHERE conflictJson IS NOT NULL") fun conflicts(): Flow<List<PendingMutation>>
@@ -39,6 +43,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
     @Query("DELETE FROM answers WHERE id=:id") suspend fun removeAnswer(id: String)
     @Query("SELECT value FROM sync_meta WHERE `key`=:key") suspend fun meta(key: String): String?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMeta(row: SyncMeta)
+    @Query("DELETE FROM sync_meta WHERE `key`=:key") suspend fun removeMeta(key: String)
     @Query("SELECT EXISTS(SELECT 1 FROM executed_commands WHERE id=:id)") suspend fun executed(id: String): Boolean
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun markExecuted(row: ExecutedCommand)
     @Query("DELETE FROM records") suspend fun clearRecords()

@@ -12,6 +12,7 @@ class AnmmApplication : Application() {
     val status = MutableStateFlow("準備中")
     val session = MutableStateFlow(false)
     val realtime = MutableStateFlow("同期待ち")
+    val queue by lazy { QueuedMcpController(this) }
     override fun onCreate() {
         super.onCreate(); vault = KeyVault(this); repository = Repository(LocalDatabase.open(this), vault); api = Api(vault); sync = SyncController(this)
         session.value = runCatching { vault.ready() }.getOrDefault(false)
@@ -54,7 +55,7 @@ class AnmmApplication : Application() {
         stopService(Intent(this, ConnectionService::class.java)); SyncWorker.cancel(this)
         stopService(Intent(this, AlarmService::class.java))
         for(row in alarms) AlarmReceiver.cancel(this,row.id)
-        Notice.clear(this); repository.clear()
+        Notice.clear(this); repository.clear();queue.clear()
         status.value="ログアウトしました（暗号鍵は保持）"; realtime.value="未接続"
     }
 }

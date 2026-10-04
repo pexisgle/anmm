@@ -36,7 +36,6 @@ class ConnectionService : Service() {
             while (isActive && app.vault.ready()) {
                 try {
                     app.realtime.value="接続中…"
-                    app.sync.run()
                     val credentials=app.vault.read()
                     check(app.vault.ready(credentials)) {"login_and_key_required"}
                     app.api.client.webSocket(urlString = serverOrigin(credentials).replaceFirst("https://", "wss://") + "/api/v1/sync/ws", request = { header("Authorization", "Bearer ${credentials.deviceToken}") }) {
@@ -47,17 +46,18 @@ class ConnectionService : Service() {
                         val relay = McpRelaySession(relayScope,executor::execute,
                             { app.vault.ready() && app.vault.read().deviceToken == credentials.deviceToken },
                             { message -> send(Frame.Text(message.toString())) })
-                        var syncing: Job? = null
+                        val hints=kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+                        val syncing=relayScope.launch { for(hint in hints)app.sync.run() }
                         try {
                             for (frame in incoming) if(frame is Frame.Text) {
                                 val raw = frame.readText()
                                 if(raw.toByteArray(Charsets.UTF_8).size > 128_000) continue
                                 val value = runCatching { KeyCrypto.json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: continue
                                 if(value.string("type") == "sync_hint") {
-                                    if(syncing?.isActive != true) syncing = relayScope.launch { app.sync.run() }
+                                    hints.trySend(Unit)
                                 } else relay.handle(value)
                             }
-                        } finally { relay.close(); syncing?.cancel(); relayScope.cancel() }
+                        } finally { relay.close(); hints.close(); syncing.cancel(); relayScope.cancel() }
                     }
                 } catch (error: Exception) { if (error is CancellationException) throw error }
                 app.realtime.value="再接続待ち"

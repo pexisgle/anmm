@@ -99,6 +99,28 @@ class McpExecutorTest {
         failure(call(McpExecutor(b){time},"tasks.create",obj("""{"title":"Other"}"""),op),"operation_reused")
         assertEquals(1,b.writeCount); assertEquals(McpExecutor.recordId(op,"task"),first["output"]!!.jsonObject.string("id"))
     }
+    @Test fun queuedWritesUseLatestFieldsFailDeletedTargetsAndDoNotRegisterMissedSingleAlarms() = runTest {
+        val b=backend();val executor=McpExecutor(b){time};val id=UUID.randomUUID().toString()
+        b.seed("task",id,obj("""{"title":"Edited elsewhere","notes":"old","url":"https://example.com","priority":8}"""))
+        suspend fun queued(tool: String,args: JsonObject,op: String=UUID.randomUUID().toString())=executor.executeQueued(op,tool,args,listOf("anmm:read","anmm:write"),0)
+        val changed=output(queued("tasks.update",obj("""{"id":"$id","notes":"queued update"}"""))).jsonObject
+        assertEquals("Edited elsewhere",changed.string("title"));assertEquals(8,changed.long("priority"));assertEquals("https://example.com",changed.string("url"));assertEquals("queued update",changed.string("notes"))
+        output(queued("tasks.delete",obj("""{"id":"$id"}""")))
+        failure(queued("tasks.update",obj("""{"id":"$id","title":"restore"}""")),"record_not_found")
+        failure(queued("alarms.create",obj("""{"trigger_at":${time-1},"repeat_rule":"once"}""")),"alarm_must_be_future")
+        val repeated=output(queued("alarms.create",obj("""{"trigger_at":${time-60000},"repeat_rule":"daily"}"""))).jsonObject
+        assertEquals("daily",repeated.string("repeat_rule"));assertEquals(time-60000,repeated.long("trigger_at"))
+        failure(queued("questions.create",obj("""{"prompt":"Expired","allow_text":true,"expires_at":${time-1}}""")),"question_expired")
+        val expiredQuestion=UUID.randomUUID().toString()
+        b.seed("question",expiredQuestion,obj("""{"prompt":"Expired","allow_text":true,"expires_at":${time-1},"status":"pending"}"""))
+        failure(queued("questions.cancel",obj("""{"id":"$expiredQuestion"}""")),"question_expired")
+        val oldAlarm=UUID.randomUUID().toString()
+        b.seed("alarm",oldAlarm,obj("""{"device_id":"$device","label":"Old alarm","trigger_at":${time-1},"repeat_rule":"once","enabled":true}"""))
+        failure(queued("alarms.update",obj("""{"id":"$oldAlarm","label":"late"}""")),"alarm_must_be_future")
+        output(queued("alarms.delete",obj("""{"id":"$oldAlarm"}""")))
+        val op=UUID.randomUUID().toString();val args=obj("""{"body":"once"}""")
+        assertEquals(queued("memos.add",args,op),queued("memos.add",args,op))
+    }
     @Test fun concurrentRetriesCommitOneMutation() = runTest {
         val b = backend(); val executor = McpExecutor(b){time}; val id = UUID.randomUUID().toString(); val args = obj("""{"body":"Memo"}""")
         val results = listOf(async { call(executor,"memos.add",args,id) },async { call(executor,"memos.add",args,id) }).awaitAll()

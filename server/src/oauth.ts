@@ -64,7 +64,10 @@ export async function resume(env:Env,request:Request):Promise<Response>{
 }
 export async function revokeConnections(env:Env,request:Request):Promise<Response>{
   const auth=await authenticateDevice(env,request);
-  await env.DB.prepare('UPDATE accounts SET mcp_epoch=mcp_epoch+1 WHERE owner_id=?').bind(auth.ownerId).run();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE accounts SET mcp_epoch=mcp_epoch+1 WHERE owner_id=?').bind(auth.ownerId),
+    env.DB.prepare("UPDATE mcp_queue SET state='cancelled',error='connection_revoked',finished_at=?,ciphertext=NULL,cipher_bytes=0 WHERE owner_id=? AND state IN ('queued','running')").bind(Date.now(),auth.ownerId),
+  ]);
   // The epoch is authoritative immediately, including on KV cache hits.
   let cursor:string|undefined;
   do {

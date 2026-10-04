@@ -1,6 +1,6 @@
 import { env, SELF } from 'cloudflare:test';
 import { describe, it, expect } from 'vitest';
-import { APK_KEY } from '../src/download';
+import { APK_KEY, APK_VERSION } from '../src/download';
 
 describe('production distribution', () => {
   it('serves the published APK directly without GitHub login and supports HEAD', async () => {
@@ -13,7 +13,7 @@ describe('production distribution', () => {
       expect(response.headers.get('location')).toBeNull();
       expect(response.headers.get('content-type')).toBe('application/vnd.android.package-archive');
       expect(response.headers.get('content-length')).toBe(String(bytes.length));
-      expect(response.headers.get('content-disposition')).toContain('ANMM-v1.0.0-test.apk');
+      expect(response.headers.get('content-disposition')).toContain(`ANMM-v${APK_VERSION}.apk`);
       expect(response.headers.get('x-checksum-sha256')).toBe(sha256);
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(new Uint8Array(await response.arrayBuffer())).toEqual(method === 'GET' ? bytes : new Uint8Array());
@@ -28,7 +28,7 @@ describe('production distribution', () => {
   it('shows the test version and installation steps on the download page', async () => {
     const response = await SELF.fetch('https://test.example/');
     const page = await response.text();
-    expect(page).toContain('v1.0.0-test');
+    expect(page).toContain(`v${APK_VERSION}`);
     expect(page).toContain('href="/download/ANMM.apk"');
     expect(page).toContain('https://anmm.pexisgle.dev/mcp');
   });

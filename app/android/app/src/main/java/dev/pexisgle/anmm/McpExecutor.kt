@@ -152,7 +152,9 @@ class McpExecutor internal constructor(private val backend: McpBackend, private 
         }
         internal fun failure(code: String) = buildJsonObject { put("isError",true); put("error",code) }
     }
-    suspend fun execute(operationId: String, tool: String, args: JsonObject, scopes: List<String>, epoch: Long): JsonObject {
+    suspend fun execute(operationId: String, tool: String, args: JsonObject, scopes: List<String>, epoch: Long): JsonObject = executeInternal(operationId,tool,args,scopes,epoch,false)
+    internal suspend fun executeQueued(operationId: String, tool: String, args: JsonObject, scopes: List<String>, epoch: Long): JsonObject = executeInternal(operationId,tool,args,scopes,epoch,true)
+    private suspend fun executeInternal(operationId: String, tool: String, args: JsonObject, scopes: List<String>, epoch: Long,queued: Boolean): JsonObject {
         try {
             ContentValidation.id(operationId)
             require(epoch in 0..9007199254740991L && scopes.isNotEmpty() && scopes.all { it in setOf("anmm:read","anmm:write") }) { "unauthorized" }
@@ -176,7 +178,7 @@ class McpExecutor internal constructor(private val backend: McpBackend, private 
                     if(duplicate != null) {
                         check(duplicate.tool == tool && duplicate.inputHash == inputHash) { "operation_reused" }; duplicate
                     } else {
-                        val output = dispatch(operationId,tool,input)
+                        val output = dispatch(operationId,tool,input,queued)
                         val write = tool in McpArguments.writes
                         val value = buildJsonObject { put("isError",false); put("output",output) }
                         val row = McpOperation(operationId,tool,inputHash,value.toString(),if(write) "pending" else "completed",if(write) operationId else null)
@@ -206,7 +208,7 @@ class McpExecutor internal constructor(private val backend: McpBackend, private 
         val devices = backend.devices().sorted(); val id = args.string(name).ifEmpty { devices.firstOrNull() ?: error("device_not_found") }
         check(id in devices) { "device_not_found" }; return id
     }
-    private suspend fun dispatch(op: String, tool: String, args: JsonObject): JsonElement {
+    private suspend fun dispatch(op: String, tool: String, args: JsonObject,queued: Boolean): JsonElement {
         val time = now()
         suspend fun write(kind: String, fields: JsonObject, id: String = recordId(op,kind), action: String = "refresh", target: String? = null, extra: JsonObject = JsonObject(emptyMap())): JsonObject {
             val row = backend.write(kind,id,fields,op,action,target,extra)
@@ -215,6 +217,10 @@ class McpExecutor internal constructor(private val backend: McpBackend, private 
         }
         suspend fun mutate(kind: String, patch: JsonObject, action: String = "refresh"): JsonObject {
             val row = requireRecord(kind,args.string("id")); val d = data(row)
+            if(queued&&kind=="alarm"&&!patch.containsKey("deleted_at")) {
+                val next=JsonObject(d+patch)
+                check(!next.bool("enabled")||next.string("repeat_rule")!="once"||next.long("trigger_at")>time) { "alarm_must_be_future" }
+            }
             val device = d.string("device_id").ifEmpty { d.string("target_device_id").ifEmpty { null } }
             if(device != null) check(device in backend.devices()) { "device_not_found" }
             return write(kind,patch,row.id,action,device)
@@ -259,18 +265,23 @@ class McpExecutor internal constructor(private val backend: McpBackend, private 
             "tasks.list" -> output(backend.list("task").filter { (args.bool("include_deleted") || active(it)) && (args.bool("include_completed") || data(it)["completed_at"] == JsonNull) }.sortedWith(compareBy<LocalRecord> { data(it)["due_at"]?.jsonPrimitive?.longOrNull ?: Long.MAX_VALUE }.thenByDescending { data(it).long("priority") }).take(count))
             "memos.add" -> write("memo",args)
             "memos.list" -> output(recent("memo").take(count))
-            "alarms.create" -> { check(args.long("trigger_at") > time) { "alarm_must_be_future" }; val device = target(args); write("alarm",args.with("device_id" to JsonPrimitive(device)),target=device) }
-            "alarms.update" -> { if(args.containsKey("trigger_at")) check(args.long("trigger_at") > time) { "alarm_must_be_future" }; mutate("alarm",JsonObject(args - "id")) }
+            "alarms.create" -> { check(args.long("trigger_at") > time || queued&&args.string("repeat_rule")!="once") { "alarm_must_be_future" }; val device = target(args); write("alarm",args.with("device_id" to JsonPrimitive(device)),target=device) }
+            "alarms.update" -> { if(!queued&&args.containsKey("trigger_at")) check(args.long("trigger_at") > time) { "alarm_must_be_future" }; mutate("alarm",JsonObject(args - "id")) }
             "alarms.delete" -> mutate("alarm",buildJsonObject { put("deleted_at",time) })
             "alarms.get" -> present(requireRecord("alarm",args.string("id")))
             "alarms.list" -> output(recent("alarm",args.bool("include_deleted")).take(count))
             "questions.create" -> {
                 check(args["options"]!!.jsonArray.isNotEmpty() || args.bool("allow_text")) { "invalid_question" }
-                check(args["expires_at"] == JsonNull || args.long("expires_at") > time) { "invalid_question" }
+                check(args["expires_at"] == JsonNull || args.long("expires_at") > time) { if(queued)"question_expired"else"invalid_question" }
                 val device = args.string("target_device_id").ifEmpty { null }; if(device != null) check(device in backend.devices()) { "device_not_found" }
                 write("question",args.with("status" to JsonPrimitive("pending"),"answer" to JsonNull),target=device)
             }
-            "questions.cancel" -> { check(data(requireRecord("question",args.string("id"))).string("status") == "pending") { "question_closed" }; mutate("question",buildJsonObject { put("status","cancelled") }) }
+            "questions.cancel" -> {
+                val current=data(requireRecord("question",args.string("id")))
+                if(queued)check(current["expires_at"]==JsonNull||current.long("expires_at")>time) { "question_expired" }
+                check(current.string("status") == "pending") { "question_closed" }
+                mutate("question",buildJsonObject { put("status","cancelled") })
+            }
             "questions.get" -> question(args.string("id"))
             "questions.list" -> JsonArray(recent("question").map { question(it.id) }.filter { args.string("status").isEmpty() || it.string("status") == args.string("status") }.take(count))
             "reports.create" -> write("report",args.with("report_date" to (args["report_date"] ?: JsonPrimitive(Instant.ofEpochMilli(time).atZone(ZoneId.of("Asia/Tokyo")).toLocalDate().toString()))))

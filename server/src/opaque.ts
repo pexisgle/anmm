@@ -15,9 +15,11 @@ export type Envelope=z.infer<typeof envelopeSchema>;
 export const commandSchema=z.object({id:commandIdSchema,device_id:id,envelope:envelopeSchema}).strict();
 export type OpaqueCommand=z.infer<typeof commandSchema>;
 export const mutationSchema=z.object({kind:kinds,id,base_version:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER-1),
-  mutation_id:id,envelope:envelopeSchema,commands:z.array(commandSchema).max(256).default([])}).strict()
-  .refine(value=>new Set(value.commands.map(command=>command.id)).size===value.commands.length,'Duplicate command IDs');
+  mutation_id:id,envelope:envelopeSchema,commands:z.array(commandSchema).max(256).default([]),purge_history:z.literal(true).optional(),queue_token:z.string().min(40).max(100).optional()}).strict()
+  .refine(value=>new Set(value.commands.map(command=>command.id)).size===value.commands.length,'Duplicate command IDs')
+  .refine(value=>!value.purge_history||(['task','notification'].includes(value.kind)&&value.base_version>0&&value.commands.length===0),'Invalid retention mutation');
 export type Mutation=z.infer<typeof mutationSchema>;
 export const syncSchema=z.object({cursor:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0),
-  limit:z.number().int().min(1).max(100).default(100),mutations:z.array(mutationSchema).max(50).default([])}).strict();
+  limit:z.number().int().min(1).max(100).default(100),mutations:z.array(mutationSchema).max(50).default([]),
+  include_devices:z.boolean().optional(),claim_commands:z.boolean().optional(),suppress_self_hint:z.boolean().optional(),claim_operations:z.boolean().optional(),include_queue:z.boolean().optional()}).strict();
 export type OpaqueRecord={kind:Mutation['kind'];id:string;version:number;mutation_id:string;envelope:Envelope};
