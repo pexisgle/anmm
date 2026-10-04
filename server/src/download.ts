@@ -1,6 +1,6 @@
 import { type Env, HttpError } from './types';
 
-export const APK_VERSION = '1.0.0-test';
+export const APK_VERSION = '1.0.1-test';
 export const APK_KEY = `v${APK_VERSION}/ANMM.apk`;
 type ApkMetadata = { sha256: string; size: number };
 
