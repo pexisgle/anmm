@@ -48,7 +48,7 @@ enum class Destination(val key: String, val title: String, val icon: ImageVector
         Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical=12.dp)) {
             Destination.entries.forEachIndexed { index, item ->
                 if(index==4 || item==Destination.SETTINGS) HorizontalDivider(Modifier.padding(horizontal=24.dp,vertical=12.dp))
-                NavigationDrawerItem(label={Text(item.title)},selected=destination==item,badge={counts[item.key]?.takeIf {it>0}?.let { Text(it.toString()) }},onClick={onNavigate(item);scope.launch {drawer.close()}},modifier=Modifier.padding(horizontal=12.dp,vertical=2.dp))
+                NavigationDrawerItem(label={Text(item.title)},icon={Icon(item.icon,contentDescription=null)},selected=destination==item,badge={counts[item.key]?.takeIf {it>0}?.let { Text(it.toString()) }},onClick={onNavigate(item);scope.launch {drawer.close()}},modifier=Modifier.padding(horizontal=12.dp,vertical=2.dp))
             }
         }
     } }) {
