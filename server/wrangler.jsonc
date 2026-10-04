@@ -1,0 +1,62 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "anmm",
+  "account_id": "e088c4f79bf1b3a367085f04793d3651",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  },
+  "routes": [
+    {
+      "pattern": "anmm.pexisgle.dev",
+      "custom_domain": true
+    }
+  ],
+  "observability": {
+    "enabled": false
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "anmm-db-initial",
+      "database_id": "6620698c-0338-4f1f-a1c7-3efe7e98185e",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "5f456b26fd754eb38c6bf6cf7c1b2bd8"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SYNC",
+        "class_name": "SyncHub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "SyncHub"
+      ]
+    }
+  ],
+  "vars": {
+    "APP_ID": "dev.pexisgle.anmm",
+    "APP_CERT_SHA256": "FC:2F:A3:AE:BB:A9:22:85:B0:A5:E8:F7:EA:FC:2B:A3:B8:AD:77:03:2F:9E:F2:8C:01:B7:79:9C:5F:C1:04:94",
+    "PUBLIC_ORIGIN": "https://anmm.pexisgle.dev"
+  }
+}

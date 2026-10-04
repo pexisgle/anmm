@@ -1,0 +1,3 @@
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
+import { defineConfig } from 'vitest/config';
+export default defineConfig({plugins:[cloudflareTest({wrangler:{configPath:'./wrangler.jsonc'},miniflare:{bindings:{AUTH_SECRET:'unit-test-auth-secret-with-thirty-two-characters',GOOGLE_CLIENT_ID:'unit-test-google-client',GOOGLE_CLIENT_SECRET:'unit-test-google-secret',PUBLIC_ORIGIN:'https://test.example',APP_ID:'dev.pexisgle.anmm',APP_CERT_SHA256:'',TEST_MIGRATIONS:await readD1Migrations('./migrations')}}})],test:{include:['test/**/*.spec.ts'],setupFiles:['./test/setup.ts']}});

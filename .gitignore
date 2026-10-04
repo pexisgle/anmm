@@ -1,0 +1,16 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+.local/
+artifacts/
+**/.gradle/
+**/.kotlin/
+**/build/
+**/local.properties
+*.keystore
+*.jks
+*.apk
+*.apk.idsig
+*.log
+worker-configuration.d.ts

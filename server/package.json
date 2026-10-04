@@ -1,0 +1,29 @@
+{
+  "name": "@anmm/server",
+  "version": "1.0.0-test",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 migrations apply anmm-db-initial --local",
+    "db:migrate": "wrangler d1 migrations apply anmm-db-initial --remote"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.2.1",
+    "@modelcontextprotocol/server": "2.3.0",
+    "jose": "^6.1.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.0.0",
+    "@cloudflare/workers-types": "5.20261003.1",
+    "@types/node": "^26.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "~4.1.0",
+    "wrangler": "^4.147.0"
+  }
+}
