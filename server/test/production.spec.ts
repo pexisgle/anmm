@@ -1,21 +1,24 @@
 import { SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { APK_URL, APK_VERSION } from '../src/http/download';
+import { APK_VERSION } from '../src/http/download';
 
 describe('production distribution', () => {
-    it('redirects GET and HEAD to the exact published release asset', async () => {
-        for (const method of ['GET', 'HEAD']) {
-            const response = await SELF.fetch('https://test.example/download/ANMM.apk', {
-                method,
-                redirect: 'manual',
-            });
-            expect(response.status).toBe(302);
-            expect(response.headers.get('location')).toBe(
-                'https://github.com/pexisgle/anmm/releases/download/v1.0.3-test/ANMM.apk',
-            );
-            expect(response.headers.get('location')).toBe(APK_URL);
-            expect(response.headers.get('cache-control')).toBe('no-store');
-            expect(await response.text()).toBe('');
+    it('pauses APK and checksum downloads with uncached GET and HEAD responses', async () => {
+        for (const file of ['ANMM.apk', 'SHA256SUMS']) {
+            for (const method of ['GET', 'HEAD']) {
+                const response = await SELF.fetch(`https://test.example/download/${file}`, {
+                    method,
+                    redirect: 'manual',
+                });
+                expect(response.status).toBe(503);
+                expect(response.headers.get('location')).toBeNull();
+                expect(response.headers.get('cache-control')).toBe('no-store');
+                if (method === 'GET') {
+                    expect(await response.json()).toEqual({ error: 'download_paused' });
+                } else {
+                    expect(await response.text()).toBe('');
+                }
+            }
         }
     });
     it('reports the published version in health', async () => {
@@ -27,7 +30,8 @@ describe('production distribution', () => {
         const response = await SELF.fetch('https://test.example/');
         const page = await response.text();
         expect(page).toContain(`v${APK_VERSION}`);
-        expect(page).toContain('href="/download/ANMM.apk"');
+        expect(page).toContain('APKの配布を一時停止しています。');
+        expect(page).not.toContain('href="/download/ANMM.apk"');
         expect(page).toContain('https://test.example/mcp');
     });
     it('offers the installed production application for login and approval', async () => {

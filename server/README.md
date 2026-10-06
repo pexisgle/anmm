@@ -1,6 +1,6 @@
 # server の設計と公式仕様の解釈
 
-`test-server/` の Hono / Cloudflare OAuth / openid-client / MCP SDK / FCM の分担を採用し、ANMM の端末承認、本文暗号化、競合制御、操作台帳を組み合わせています。互換 API や既存データの移行は提供しません。新しい Worker、D1、OAuth KV を使います。APKはGitHub Releaseの公開assetへ転送して配布します。
+`test-server/` の Hono / Cloudflare OAuth / openid-client / MCP SDK / FCM の分担を採用し、ANMM の端末承認、本文暗号化、競合制御、操作台帳を組み合わせています。互換 API や既存データの移行は提供しません。新しい Worker、D1、OAuth KV を使います。APKの一般配布は一時停止しています。
 
 ## 構成
 
@@ -81,8 +81,8 @@ Node.js 22.5 以降の `node:sqlite` を使用します。初回は `server/` �
 
 Firebaseプロジェクトは `anmm-v2-pexisgle`、送信用サービスアカウントは `anmm-v2-fcm@anmm-v2-pexisgle.iam.gserviceaccount.com` です。`roles/firebasecloudmessaging.admin` を付与し、FCMのvalidate-only送信APIで200を確認しています。Workerの `FCM_SERVICE_ACCOUNT_JSON` とGitHubの `GOOGLE_SERVICES_JSON` は設定済みです。Androidの専用エミュレーターでも実際のFirebaseへの登録とアプリへのコールバック保存が成功しました。OAuth / Google OIDC / FCMの完全な動作はHTTPを模擬したテストで確認しています。公開用APKでのGoogleログイン・端末承認・MCP認可・Push受信を通した実接続確認は未実施です。
 
-## v1.0.3-test のプレリリース
+## v1.0.4-test のプレリリース
 
 ChatGPT接続の権限を許可・不許可の二択に統一しました。許可すると全機能を利用できます。旧形式のChatGPT接続は作り直してください。端末の暗号鍵と保存済みデータを維持し、DB migrationは追加しません。Androidの設定からMCP URLをコピーできます。
 
-APKダウンロードはGitHub Releaseの版を固定したasset URLへ302で転送します。使用しなくなったDOWNLOADSのbindingを外しました。既存KV namespaceのデータは削除しません。公開順は署名付きAPKのリリース、署名・SHA-256の照合、Workerのデプロイです。
+APKの一般配布は一時停止します。非公開GitHub Releaseへ署名付きAPKとSHA256SUMSを保存し、WorkerのダウンロードURLは503のdownload_pausedを返します。DOWNLOADSのbindingを外し、R2は使用しません。既存KV namespaceのデータは削除しません。

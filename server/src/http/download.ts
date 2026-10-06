@@ -1,9 +1,11 @@
-export const APK_VERSION = '1.0.3-test';
-export const APK_URL = `https://github.com/pexisgle/anmm/releases/download/v${APK_VERSION}/ANMM.apk`;
+export const APK_VERSION = '1.0.4-test';
 
-export function downloadApk(): Response {
-    return new Response(null, {
-        status: 302,
-        headers: { location: APK_URL, 'cache-control': 'no-store' },
-    });
+export function downloadUnavailable(): Response {
+    return Response.json(
+        { error: 'download_paused' },
+        {
+            status: 503,
+            headers: { 'cache-control': 'no-store' },
+        },
+    );
 }

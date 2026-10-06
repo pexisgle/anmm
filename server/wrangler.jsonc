@@ -11,7 +11,9 @@
     ],
     "workers_dev": false,
     "preview_urls": false,
-    "secrets": { "required": ["AUTH_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] },
+    "secrets": {
+        "required": ["AUTH_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]
+    },
     "triggers": {
         "crons": ["* * * * *"]
     },

@@ -19,7 +19,7 @@ it('applies fresh generated migration containing only keyless account and device
     expect(await columns(operations)).toContain('result');
 });
 
-it('exposes only unversioned routes and the APK download', async () => {
+it('exposes only unversioned routes and the current release', async () => {
     expect(await (await SELF.fetch(`${base}/health`)).json()).toMatchObject({
         version: APK_VERSION,
         encryption_version: 1,
@@ -31,5 +31,5 @@ it('exposes only unversioned routes and the APK download', async () => {
         expect(await response.json()).toEqual({ error: 'not_found' });
     }
     const response = await SELF.fetch(`${base}/`);
-    expect(await response.text()).toContain(`Androidアプリ v${APK_VERSION} をダウンロード`);
+    expect(await response.text()).toContain(`v${APK_VERSION}`);
 });
