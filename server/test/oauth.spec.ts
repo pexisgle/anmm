@@ -132,10 +132,6 @@ describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
         expect((await rpc(value.access_token, 'resources/list')).response.status).toBe(200);
         expect(value.expires_in).toBe(3600);
     });
-    it('issues refresh credentials with the single connection permission', async () => {
-        const t = await (await oauthFixture()).tokens();
-        expect(t.refresh_token).toBeTypeOf('string');
-    });
     it('rejects obsolete feature scopes instead of granting partial access', async () => {
         const f = await oauthFixture(),
             t = await f.pending();

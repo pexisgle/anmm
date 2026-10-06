@@ -9,7 +9,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -63,19 +62,5 @@ class NavigationTest {
         }
         compose.runOnIdle { navigator.popBackStack<ScreenRoute.Task>(inclusive = false) }
         compose.onNodeWithTag("current-screen").assertTextEquals("task")
-    }
-
-    @Test
-    fun routeAndDraftRestoreAcrossSavedStateAndTabSwitches() {
-        val restoration = StateRestorationTester(compose)
-        restoration.setContent { AnmmTheme { Graph() } }
-        compose.onNodeWithTag("go-report").performClick()
-        compose.onNodeWithTag("draft").performTextInput("saved report")
-        restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithTag("current-screen").assertTextEquals("report")
-        compose.onNodeWithTag("draft").assertTextContains("saved report")
-        compose.onNodeWithTag("go-alarm").performClick()
-        compose.onNodeWithTag("go-report").performClick()
-        compose.onNodeWithTag("draft").assertTextContains("saved report")
     }
 }

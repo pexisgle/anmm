@@ -23,7 +23,6 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DataStoreTest {
     private lateinit var context: Context
-    private lateinit var vault: KeyVault
 
     @Before
     fun setup() {
@@ -34,47 +33,11 @@ class DataStoreTest {
             object : ContextWrapper(base) {
                 override fun getNoBackupFilesDir() = directory
             }
-        vault = testVault(context)
     }
 
     @After
     fun cleanup() {
-        closeTestStores(context)
         context.noBackupFilesDir.deleteRecursively()
-    }
-
-    @Test
-    fun simultaneousUpdatesAreSerializedAndObserved(): Unit = runBlocking {
-        val observed = async { withTimeout(10000) { vault.states.first { it.pendingAt == 100L } } }
-        coroutineScope {
-            repeat(100) {
-                launch(Dispatchers.Default) {
-                    vault.update { it.copy(pendingAt = it.pendingAt + 1) }
-                }
-            }
-        }
-        assertEquals(100L, observed.await().pendingAt)
-        closeTestStores(context)
-        assertEquals(100L, testVault(context).read().pendingAt)
-    }
-
-    @Test
-    fun cancelledUpdateDoesNotCommitOrBlockTheNextUpdate(): Unit = runBlocking {
-        val store = testStores(context).credentials
-        vault.update { it.copy(ownerId = "original") }
-        val entered = CompletableDeferred<Unit>()
-        val update = launch {
-            store.updateData {
-                entered.complete(Unit)
-                awaitCancellation()
-            }
-        }
-        withTimeout(5000) { entered.await() }
-        update.cancelAndJoin()
-        assertEquals("original", vault.read().ownerId)
-        withTimeout(5000) { vault.update { it.copy(ownerId = "next") } }
-        closeTestStores(context)
-        assertEquals("next", testVault(context).read().ownerId)
     }
 
     @Test

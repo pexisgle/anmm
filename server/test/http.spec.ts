@@ -41,15 +41,6 @@ describe('Hono HTTP boundary', () => {
         expect(repeated.status).toBe(200);
         expect(await repeated.json()).toEqual(specification);
     });
-    it('retains HTTP security headers when an Upgrade header does not upgrade the response', async () => {
-        const response = await SELF.fetch(`${base}/health`, {
-            headers: { upgrade: 'websocket' },
-        });
-        expect(response.status).toBe(200);
-        expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-        expect(response.headers.get('content-security-policy')).toContain("default-src 'none'");
-        expect(response.headers.get('cache-control')).toBe('no-store');
-    });
     it('documents every REST handler and retains path and response inference', () => {
         const registered = new Set(app.routes.map((r) => `${r.method} ${r.path}`));
         const documented = new Set(

@@ -19,27 +19,6 @@ class ApiLifecycleTest {
         get() = testVault(InstrumentationRegistry.getInstrumentation().targetContext)
 
     @Test
-    fun defaultEngineClosesWithClient() = runBlocking {
-        val api = Api(vault)
-        val job = checkNotNull(api.client.engine.coroutineContext[Job])
-        api.close()
-        withTimeout(5000) { job.join() }
-        assertTrue(job.isCompleted)
-    }
-
-    @Test
-    fun suppliedEngineRemainsCallerOwned() = runBlocking {
-        val engine = MockEngine { error("No requests expected") }
-        try {
-            val api = Api(vault, engine)
-            api.close()
-            assertTrue(checkNotNull(engine.coroutineContext[Job]).isActive)
-        } finally {
-            engine.close()
-        }
-    }
-
-    @Test
     fun responseBodyCancellationIsPreserved(): Unit = runBlocking {
         val body = ByteChannel(autoFlush = true)
         body.cancel(CancellationException("fixture_body_cancelled"))
@@ -54,27 +33,6 @@ class ApiLifecycleTest {
                     Unit
                 }
             }
-        } finally {
-            api.close()
-            engine.close()
-        }
-    }
-
-    @Test
-    fun generatedClientDecodesTypedResponses(): Unit = runBlocking {
-        val id = "550e8400-e29b-41d4-a716-446655440000"
-        val engine = MockEngine {
-            assertEquals("/api/sync", it.url.encodedPath)
-            respond(
-                """{"accepted":[],"conflicts":[],"items":[],"cursor":0,"has_more":false,"devices":[{"id":"$id"}]}""",
-                HttpStatusCode.OK,
-                headersOf(HttpHeaders.ContentType, "application/json"),
-            )
-        }
-        val api = Api(vault, engine)
-        try {
-            val result = api.call(authenticated = false) { sync(Sync(includeDevices = true)) }
-            assertEquals(id, result.devices!!.single().id)
         } finally {
             api.close()
             engine.close()

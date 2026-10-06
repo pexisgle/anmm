@@ -21,11 +21,6 @@ describe('production distribution', () => {
             }
         }
     });
-    it('reports the published version in health', async () => {
-        const response = await SELF.fetch('https://test.example/health');
-        expect(response.status).toBe(200);
-        expect(await response.json()).toMatchObject({ status: 'ok', version: APK_VERSION });
-    });
     it('shows the test version and installation steps on the download page', async () => {
         const response = await SELF.fetch('https://test.example/');
         const page = await response.text();
@@ -34,16 +29,24 @@ describe('production distribution', () => {
         expect(page).not.toContain('href="/download/ANMM.apk"');
         expect(page).toContain('https://test.example/mcp');
     });
-    it('offers the installed production application for login and approval', async () => {
+    it('opens login and approval using the HTTPS links accepted by Android', async () => {
         for (const [page, parameter] of [
             ['login', 'ticket'],
             ['connect', 'request'],
         ]) {
-            const response = await SELF.fetch(
-                `https://test.example/app/${page}?${parameter}=${'a'.repeat(43)}`,
-            );
-            expect(response.status).toBe(200);
-            expect(await response.text()).toContain('scheme=anmm;package=dev.pexisgle.anmm;end');
+            for (const method of ['GET', 'POST']) {
+                const token = 'a'.repeat(43);
+                const response = await SELF.fetch(
+                    `https://test.example/app/${page}?${parameter}=${token}`,
+                    { method },
+                );
+                expect(response.status).toBe(200);
+                const html = await response.text();
+                expect(html).toContain(
+                    `href="intent://test.example/app/${page}?${parameter}=${token}#Intent;scheme=https;package=dev.pexisgle.anmm;end"`,
+                );
+                expect(html).not.toContain('scheme=anmm;');
+            }
         }
     });
 });

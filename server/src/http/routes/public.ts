@@ -62,9 +62,12 @@ publicRoutes.on(['GET', 'POST'], '/app/:action', (c) => {
     if (action !== 'connect' && action !== 'login') throw new HttpError(404, 'not_found');
     const param = action === 'connect' ? 'request' : 'ticket',
         value = v.parse(schemas.token, c.req.query(param));
+    const appUrl = new URL(`/app/${action}`, origin(c.env));
+    appUrl.searchParams.set(param, value);
+    const intent = `intent://${appUrl.host}${appUrl.pathname}${appUrl.search}#Intent;scheme=https;package=${c.env.APP_ID};end`;
     return page(
         c,
         'ANMMを開く',
-        `<p>アプリでログインまたは接続の承認を完了してください。</p><a href="intent://${action}?${param}=${value}#Intent;scheme=anmm;package=${c.env.APP_ID};end">アプリを開く</a>`,
+        `<p>アプリでログインまたは接続の承認を完了してください。</p><a href="${escapeHtml(intent)}">アプリを開く</a>`,
     );
 });
