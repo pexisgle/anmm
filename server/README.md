@@ -1,0 +1,82 @@
+# server の設計と公式仕様の解釈
+
+`test-server/` の Hono / Cloudflare OAuth / openid-client / MCP SDK / FCM の分担を採用し、ANMM の端末承認、本文暗号化、競合制御、操作台帳を組み合わせています。互換 API や既存データの移行は提供しません。新しい Worker、D1、OAuth KV、APK KV を使います。
+
+## 構成
+
+- `http/`: Hono の REST `/api`、公開ページ、共通ヘッダー、本文上限、完全一致の Origin 検査。Valibot と実ルートから OpenAPI / Kotlin を生成します。
+- `auth/`: Google OIDC、30 分のブラウザーセッション、端末署名承認、OAuth issuer、失効世代の検証。
+- `data/`: Drizzle 1.0 RC にスキーマ・クエリ・マイグレーションを統一しています。レコード・変更履歴・暗号化コマンド・返却結果の確定、登録完了・失効は Drizzle の `db.batch()` にまとめます。手書き SQL ファイルやトリガーは使用しません。
+- `mcp/`: MCP 2026-07-28 のツールと固定 resources。Worker が認証と復号を行い、共有 `McpEvents` Durable Object は更新 URI の購読を扱います。
+- `fcm/`: 自分の有効な端末に限る FID 登録と HTTP v1 の同期ヒント。本文、鍵、OAuth トークンは FCM に渡しません。
+
+## 認証と暗号化
+
+issuer は `PUBLIC_ORIGIN`、公開 URL は `/authorize`、`/oauth/token`、`/oauth/register`、Google callback は `/callback` です。DCR と CIMD を有効にし、認可には PKCE S256、登録済み redirect URI、`PUBLIC_ORIGIN/mcp` の resource binding、`mcp` scope を要求します。業務権限は `anmm:read`、`anmm:write`、通知送信は追加で `fcm:send` です。`offline_access` を承認した場合だけ refresh を発行します。access は 1 時間、refresh は初回認可から 30 日です。
+
+Google への要求は `openid` に限定します。openid-client の discovery、PKCE、nonce、issuer、audience、期限検証に加え、`enableNonRepudiationChecks` で RS256 署名も検証します。所有者は検証済み `sub` から導出し、メールアドレスでアカウントを統合しません。Google の access / refresh / ID token は保存しません。
+
+Google ログインだけでは MCP に復号鍵を渡しません。Android が所有者・接続先・要求・チャレンジ・鍵 ID を署名し、共有鍵を承認する必要があります。承認後は生の resume ticket を鍵材料として props を暗号化し、D1 にハッシュと暗号文を保存します。ブラウザーの一致を検査して条件付き更新で一度だけ消費し、暗号文も消去してから OAuth の認可を完了します。consent と upstream callback にも同じ D1 の一度限りの消費を加えています。
+
+Cloudflare OAuth provider は token 由来の鍵で props の復号鍵を AES-KW で包み、props を AES-GCM で暗号化して OAuth KV に保存します。D1 / KV とサーバー設定の秘密だけでは保存本文を復号できません。生の OAuth token、resume ticket、実行中の Worker へアクセスできる場合はこの保証の対象外です。OAuth grant の metadata は平文なので本文や鍵を入れません。SDK の authInfo / DO / ログにも復号鍵を渡しません。
+
+失効は KV の削除反映を待たず D1 の `mcp_epoch` で判定します。token 検証・交換、ツール、resource 読み取り、購読 admission と配信時に世代を検査します。refresh の現在値・前回値の取り扱いは provider の仕様に従い、独自の「再利用猶予 0 秒」は保証しません。
+
+## MCP resources と購読
+
+`anmm://records/{kind}` は notification、task、memo、alarm、location、question、report、device の 8 種類です。削除・保持期限処理後の有効なレコードを作成日時降順、ID 順で最大 50 件返し、応答は `{items, limit:50, has_more}` です。追加取得には既存の list/search ツールを使います。`anmm://operations` は最新 50 件の完了操作のメタデータを返します。
+
+旧 MCP protocol は拒否します。HTTP header と JSON-RPC `_meta` の version / method / name の一致は SDK が検証します。`subscriptions/listen` は `anmm:read` を必須とし、固定 URI だけを受け付けます。SDK の event bus はプロセス内なので、全リクエスト共通の DO 内で所有者と世代ごとに分離します。DO には OAuth bearer、鍵、本文を渡しません。D1 の `event_leases` は所有者・世代・URI・期限だけを持ち、購読のある所有者だけに配信します。
+
+接続は所有者ごと最大 32、本体の寿命は 5 分または access の失効時刻までです。切断・期限・失効で stream / SDK bus / timer / lease を解放します。再接続後は resource を読み直してください。更新通知は URI のみで、永続的な配送や通知の再生は提供しません。DO eviction やヒントの欠落があっても保存データは resource / sync から取得できます。
+
+## FCM と Android
+
+`PUT /api/devices/current/push {fid}` は端末 token で認証した本人の有効な端末だけを更新します。FID は一意で、他端末からの付け替えを拒否します。DELETE、logout、FCM の `UNREGISTERED` で対象を消去します。送信エラー時の消去は FID も照合し、更新済みの新しい FID を消しません。
+
+`notifications.send` は `device_id`、`title`、`body`、UUID の `request_id` を必須とし、`anmm:write` と `fcm:send` を要求します。通知レコード、暗号化コマンド、操作結果を一括確定し、`{operation_id, record, delivery:'queued'}` を返します。同じ要求 ID の再送は初回結果を返し、コマンドやヒントを増やしません。成功は保存完了を意味し、端末で表示済みという意味ではありません。
+
+google-auth-library の JWT client に RS256 assertion とサービス token のキャッシュを任せ、宛先は公式 OAuth / FCM endpoint に固定します。HTTP v1 に送る data は `{type:'sync_hint'}` のみ、Android priority は normal、collapse key は `anmm-sync` です。timeout や不正な成功応答では acceptance が不明なので自動的に再送しません。FCM 失敗で確定済み操作を巻き戻しません。
+
+Android は FID API を有効にし、`onRegistered` で登録、`onMessageReceived` / `onDeletedMessages` で WorkManager を起動します。FCM service の中で同期や通知表示を行いません。起動時、ローカル変更、15 分ごとの定期処理も同期を起動します。WorkManager と FCM normal priority は OS / Doze により遅延するため即時配送を保証しません。常時 WebSocket / 同期用 foreground service はありません。
+
+rate limit は tool / resource read が所有者ごと 60/分、listen 開始が 60/分、FCM が所有者ごと 10/分・project ごと 100/分、DCR が固定 route key で 120/分です。Cloudflare の limiter は location 単位の近似制御なので厳密な課金上限には使いません。購読 32 接続の上限は D1 の原子的 admission でも検査します。
+
+## 公式資料から実装へ反映した判断
+
+| 公式資料 | 解釈と実装 |
+| --- | --- |
+| [OAuth authorization server](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/authorization-server.md)、[resource servers](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/resource-servers.md) | protocol と metadata は library に任せる。`requiredScopes` の広告だけで許可しない。handler で実際の scope と D1 epoch を検証する。 |
+| [consent](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/consent-page.md)、[upstream sign-in](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/upstream-sign-in.md) | client 表示は未信頼。HTML escaping と browser cookie binding を使う。KV get/delete を排他的消費とみなさず D1 条件付き更新を追加する。redirect は library が検証した宛先だけにする。 |
+| [OAuth storage](https://github.com/cloudflare/workers-oauth-provider/blob/main/storage-schema.md) | encrypted props と token-derived key wrapping を再実装しない。平文 grant metadata / 生 token を保存しない。現在・前回 refresh の扱いを独自に変更しない。 |
+| [openid-client signature checks](https://github.com/panva/openid-client/blob/main/docs/functions/enableNonRepudiationChecks.md) | HTTPS 経由の token response に頼る既定動作に加え、ID token の署名検証を明示的に有効化する。 |
+| [MCP SDK v2](https://ts.sdk.modelcontextprotocol.io/v2/)、[2026 transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) | SDK に routing / protocol validation / subscriptions を任せる。bus の process-local 性を DO で解消し、完全な Origin を照合する。 |
+| [Firebase FID registration](https://firebase.google.com/docs/cloud-messaging/android/get-started)、[registration management](https://firebase.google.com/docs/cloud-messaging/manage-tokens) | FID と `register()` / `onRegistered()` を採用する。SDK の自動初期化は無効にし、ログイン後に登録する。登録先は端末本人の API に限定する。 |
+| [FCM HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api)、[message priority](https://firebase.google.com/docs/cloud-messaging/android/message-priority)、[receive messages](https://firebase.google.com/docs/cloud-messaging/android/receive) | normal priority の hint を送る。受信 service の寿命内で長い処理をせず WorkManager へ渡す。push をデータ保存・配送確定と混同しない。 |
+| [D1 batch](https://developers.cloudflare.com/d1/worker-api/d1-database/#batch)、[Drizzle insert/select](https://orm.drizzle.team/docs/insert) | スキーマの SQL は Drizzle Kit で生成し、CAS / 変更履歴 / receipts / commands を Drizzle の条件付きクエリと `db.batch()` で原子的に確定する。コマンドの所有者は複合外部キー、変更したコマンド ID の再利用は一意制約で拒否し、batch 全体を戻す。 |
+| [Drizzle D1](https://orm.drizzle.team/docs/get-started/d1-new)、[migrate](https://orm.drizzle.team/docs/drizzle-kit-migrate)、[Node SQLite](https://orm.drizzle.team/docs/get-started/node-sqlite-new) | `generate` が生成した migration directory を `migrate` へ直接渡す。リモートは `d1-http`、ローカルは SQLite 用の設定を使い、適用履歴は標準の `__drizzle_migrations` に任せる。SQL の複製・変換・独自チェックは不要。 |
+| [SQLite subqueries](https://www.sqlite.org/lang_expr.html#correlated_subqueries) | 相関しない scalar subquery は一度だけ評価される。ack の対象件数を Drizzle の集計クエリで検証し、正しい claim に属する全 ID が揃った場合だけ一括更新する。 |
+| [request cancellation](https://developers.cloudflare.com/changelog/post/2025-05-22-handle-request-cancellation/)、[rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) | cancellation flag を有効にし、stream の中断を cleanup へ接続する。limiter は近似であることを運用条件に記録する。 |
+
+## 新環境の準備と検証
+
+1. `wrangler.jsonc` の `PUBLIC_ORIGIN`、route、APP 証明書を新環境へ合わせます。新しい D1 / OAUTH_KV / DOWNLOADS を作成して新しい ID を設定します。旧環境にはこの migration を適用しません。
+2. `AUTH_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` を設定し、Google の承認済み redirect URI を `{PUBLIC_ORIGIN}/callback` にします。
+3. FCM を使う場合は同じ新しい Firebase project のサービスアカウントを `FCM_SERVICE_ACCOUNT_JSON` に設定します。Android の `app/android/app/google-services.json` には release / debug の両 application ID に合う設定を用意します。ファイルは Git 対象外です。GitHub の `GOOGLE_SERVICES_JSON` Secret に release アプリ `dev.pexisgle.anmm` を含む JSON 全文を保存します。Release workflow は設定を復元・検査し、設定がない場合は公開しません。ファイルがないローカル build は Firebase plugin を適用せず、定期同期で動作します。
+4. スキーマ変更は `src/data/schema.ts` を更新して `npm --workspace server run db:generate`、契約変更は `npm run generate`。Drizzle Kit が生成した migration directory の SQL / snapshot だけを管理します。SQL は手で編集しません。過去のマイグレーションは削除し、新環境用の初期マイグレーションに統合しています。
+5. 新しい D1 の `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID`、D1 の編集権限を持つ `CLOUDFLARE_D1_TOKEN` をシェルの環境変数に設定し、`npm --workspace server run db:migrate` で適用します。`drizzle.config.ts` の `d1-http` 接続を使い、Drizzle が適用履歴を管理します。
+6. `npm run check`、`npm run generate:check`、`npm --workspace server run build`、Android `qualityCheck :app:assembleDebug :app:assembleDebugAndroidTest` を実行します。
+
+### ローカル D1
+
+Node.js 22.5 以降の `node:sqlite` を使用します。初回は `server/` で `npx wrangler d1 execute DB --local --command "SELECT 1"` を実行し、空のローカル D1 を初期化します。`server/.wrangler/state/v3/d1/miniflare-D1DatabaseObject/` 内の対象 SQLite ファイルの絶対パスをシェルの環境変数 `LOCAL_DATABASE_URL` に設定してください。`npm --workspace server run db:local` が `drizzle.local.config.ts` を使って同じ migration を適用します。適用後に `npm --workspace server run dev` を起動します。以後も適用中は開発サーバーを停止し、同じ SQLite ファイルを指定してください。
+
+テストでは Drizzle 標準の `readMigrationFiles` で生成 SQL を読み、Cloudflare 公式の `applyD1Migrations` で各テストの独立した D1 に適用します。テストの初期化に本番の接続情報は不要です。
+
+ローカル D1 に対する `db:local` の初回適用と再適用を検証し、14 テーブルの利用、`__drizzle_migrations` の履歴が 1 件のままであること、再適用前に保存したデータの維持を確認しました。
+
+2026-10-06に新しい `anmm-server-v2`、D1 `anmm-server-v2-db`、KV `anmm-server-v2-oauth` / `anmm-server-v2-downloads` を作成しました。初期migrationをDrizzleで適用し、履歴1件と14業務テーブルを確認しました。新しい `AUTH_SECRET` とGoogle OAuth設定を登録し、`anmm-v2.pexisgle.dev` へデプロイしています。GitHub自動デプロイ連携とAPK公開は未実施です。
+
+今回の検証では、サーバー143テスト、Android単体28テスト、Android 16専用エミュレーター上の計装89テストが成功しました。型検査・Lint・整形、OpenAPI / Kotlin生成物の整合性、Workerのdry-run、Android Debugビルド、Firebaseの実設定とテスト用署名によるReleaseビルド・単体28件・Lintも成功しています。公開先のhealth、OAuthメタデータ、assetlinks、Googleへの認証開始を確認しました。Google側に新環境のredirect URIを追加し、redirect_uri_mismatchも解消しています。
+
+Firebaseプロジェクトは `anmm-v2-pexisgle`、送信用サービスアカウントは `anmm-v2-fcm@anmm-v2-pexisgle.iam.gserviceaccount.com` です。`roles/firebasecloudmessaging.admin` を付与し、FCMのvalidate-only送信APIで200を確認しています。Workerの `FCM_SERVICE_ACCOUNT_JSON` とGitHubの `GOOGLE_SERVICES_JSON` は設定済みです。Androidの専用エミュレーターでも実際のFirebaseへの登録とアプリへのコールバック保存が成功しました。OAuth / Google OIDC / FCMの完全な動作はHTTPを模擬したテストで確認しています。公開用APKでのGoogleログイン・端末承認・MCP認可・Push受信を通した実接続確認は未実施です。

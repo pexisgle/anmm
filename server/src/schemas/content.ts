@@ -1,0 +1,101 @@
+import * as v from 'valibot';
+import {
+    alarmFields,
+    bool,
+    common,
+    counts,
+    date,
+    def,
+    fields,
+    int,
+    mode,
+    nullable,
+    object,
+    optional,
+    options,
+    required,
+    severity,
+    status,
+    str,
+    timeNull,
+    uuid,
+} from './shared';
+export const contentSchemas = {
+    'content.notification': object(
+        {
+            ...common,
+            purged_at: optional(int(1)),
+            source_device_id: uuid,
+            source_key: str(2048),
+            package_name: required,
+            app_name: def(str(256), ''),
+            title: str(),
+            body: str(),
+            posted_at: int(),
+            dismissed_at: timeNull(),
+        },
+        true,
+    ),
+    'content.task': object(
+        { ...common, purged_at: optional(int(1)), ...fields, completed_at: timeNull() },
+        true,
+    ),
+    'content.memo': object({ ...common, body: required }, true),
+    'content.alarm': object(
+        { ...common, device_id: uuid, ...alarmFields, label: str(), trigger_at: int() },
+        true,
+    ),
+    'content.location': object(
+        {
+            ...common,
+            device_id: uuid,
+            latitude: v.pipe(v.number(), v.minValue(-90), v.maxValue(90)),
+            longitude: v.pipe(v.number(), v.minValue(-180), v.maxValue(180)),
+            accuracy_m: v.pipe(v.number(), v.minValue(0)),
+            captured_at: int(),
+        },
+        true,
+    ),
+    'content.question': object(
+        {
+            ...common,
+            prompt: required,
+            options,
+            selection_mode: def(mode, 'single'),
+            allow_text: bool(),
+            target_device_id: def(nullable(uuid), null),
+            status,
+            expires_at: timeNull(),
+            answer: def(
+                nullable(
+                    object(
+                        {
+                            selected_option_ids: v.array(str()),
+                            text: nullable(str()),
+                            device_id: uuid,
+                            answered_at: int(),
+                        },
+                        true,
+                    ),
+                ),
+                null,
+            ),
+        },
+        true,
+    ),
+    'content.report': object(
+        {
+            ...common,
+            title: required,
+            summary: def(str(), ''),
+            body_markdown: required,
+            severity: def(severity, 'normal'),
+            severity_counts: optional(counts),
+            period_start: timeNull(),
+            period_end: timeNull(),
+            report_date: date,
+        },
+        true,
+    ),
+    'content.device': object({ ...common, name: str(120, 1) }, true),
+};

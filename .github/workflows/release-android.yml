@@ -36,6 +36,29 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.tag || github.ref }}
+      - name: Configure Firebase for release
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          [[ -n "$GOOGLE_SERVICES_JSON" ]] || { echo 'GOOGLE_SERVICES_JSON release secret is missing'; exit 1; }
+          umask 077
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          config = json.loads(Path('app/google-services.json').read_text())
+          project = config.get('project_info', {})
+          clients = config.get('client', [])
+          valid = project.get('project_id') and project.get('project_number') and any(
+              client.get('client_info', {}).get('android_client_info', {}).get('package_name') == 'dev.pexisgle.anmm'
+              and client.get('client_info', {}).get('mobilesdk_app_id')
+              for client in clients
+          )
+          if not valid:
+              raise SystemExit('Firebase configuration must include the dev.pexisgle.anmm release app')
+          PY
       - name: Validate release version and signing secrets
         id: version
         env:
@@ -61,12 +84,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           cache-read-only: true
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
       - name: Build and test signed release
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.name }}
           RELEASE_VERSION_CODE: ${{ steps.version.outputs.code }}
-        run: sh ./gradlew :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease -PanmmVersion="$RELEASE_VERSION" -PanmmVersionCode="$RELEASE_VERSION_CODE" --console=plain
+        run: sh ./gradlew spotlessCheck :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease -PanmmVersion="$RELEASE_VERSION" -PanmmVersionCode="$RELEASE_VERSION_CODE" --console=plain
       - name: Verify signature and prepare release files
         env:
           EXPECTED_CERTIFICATE: ${{ vars.ANDROID_CERT_SHA256 }}
@@ -74,7 +97,7 @@ jobs:
           set -euo pipefail
           apk=app/build/outputs/apk/release/app-release.apk
           [[ -n "$EXPECTED_CERTIFICATE" ]] || { echo 'ANDROID_CERT_SHA256 repository variable is missing'; exit 1; }
-          certificate=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:lower:]' '[:upper:]')
+          certificate=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:lower:]' '[:upper:]')
           expected=$(printf '%s' "$EXPECTED_CERTIFICATE" | tr -d ':' | tr '[:lower:]' '[:upper:]')
           [[ "$certificate" = "$expected" ]] || { echo 'Release signing certificate does not match App Links'; exit 1; }
           mkdir -p "$RUNNER_TEMP/release"
@@ -89,6 +112,6 @@ jobs:
           prerelease=()
           [[ "$RELEASE_TAG" != *-* ]] || prerelease=(--prerelease)
           gh release create "$RELEASE_TAG" "$RUNNER_TEMP/release/ANMM.apk" "$RUNNER_TEMP/release/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --verify-tag --title "ANMM $RELEASE_TAG" --generate-notes "${prerelease[@]}"
-      - name: Remove signing material
+      - name: Remove signing and Firebase material
         if: always()
-        run: rm -f "$RUNNER_TEMP/anmm.keystore"
+        run: rm -f "$RUNNER_TEMP/anmm.keystore" app/google-services.json

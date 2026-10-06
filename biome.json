@@ -1,0 +1,54 @@
+{
+    "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
+    "vcs": {
+        "enabled": true,
+        "clientKind": "git",
+        "useIgnoreFile": true
+    },
+    "files": {
+        "includes": [
+            "server/**/*.ts",
+            "server/**/*.json",
+            "server/**/*.jsonc",
+            "package.json",
+            "biome.json",
+            ".vscode/**/*.json",
+            "!**/node_modules",
+            "!**/server/worker-configuration.d.ts",
+            "!**/server/src/generated",
+            "!**/server/migrations"
+        ]
+    },
+    "formatter": {
+        "enabled": true,
+        "indentStyle": "space",
+        "indentWidth": 4,
+        "lineWidth": 100
+    },
+    "javascript": {
+        "formatter": {
+            "quoteStyle": "single"
+        }
+    },
+    "linter": {
+        "enabled": true,
+        "rules": {
+            "preset": "recommended",
+            "style": {
+                "noNonNullAssertion": "off"
+            }
+        }
+    },
+    "overrides": [
+        {
+            "includes": ["server/test/**"],
+            "linter": {
+                "rules": {
+                    "suspicious": {
+                        "noExplicitAny": "off"
+                    }
+                }
+            }
+        }
+    ]
+}

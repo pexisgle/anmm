@@ -1,124 +1,313 @@
-import {SELF,env} from 'cloudflare:test';
-import {beforeAll,describe,it,expect,vi} from 'vitest';
-import {hash,random} from '../src/crypto';
-import {saveFlow} from '../src/auth';
-import {activeDevice,api,base,bindings,headers} from './helpers';
+import { createExecutionContext, env, SELF, waitOnExecutionContext } from 'cloudflare:test';
+import { describe, expect, it, vi } from 'vitest';
+import { authenticateToken } from '../src/auth/provider';
+import * as database from '../src/data/db';
+import worker from '../src/index';
+import { connectionMessage } from '../src/security/content';
+import { hash, random } from '../src/security/crypto';
+import { activeDevice, api, base, bindings, headers } from './helpers';
+import { call, oauthFixture, rpc } from './oauth-fixture';
 
-let device:Awaited<ReturnType<typeof activeDevice>>;let browser:string;let client:string;
-beforeAll(async()=>{
-  device=await activeDevice();browser=random();
-  await saveFlow(bindings,browser,'browser',{},Date.now()+1800000,device.owner_id);
-  const registration=await SELF.fetch(`${base}/oauth/register`,{method:'POST',headers:headers(),body:JSON.stringify({client_name:'ChatGPT test',redirect_uris:['https://chatgpt.com/connector_platform/oauth/callback'],grant_types:['authorization_code','refresh_token'],response_types:['code'],token_endpoint_auth_method:'none'})});
-  expect(registration.status).toBe(201);client=(await registration.json<any>()).client_id;
-});
-const browserHeaders=()=>({cookie:`__Host-anmm_browser=${browser}`});
-async function pending(scope='anmm:read anmm:write'){
-  const verifier=random();const query=new URLSearchParams({client_id:client,redirect_uri:'https://chatgpt.com/connector_platform/oauth/callback',response_type:'code',scope,resource:`${base}/mcp`,state:random(),code_challenge:await hash(verifier),code_challenge_method:'S256'});
-  const response=await SELF.fetch(`${base}/authorize?${query}`,{headers:browserHeaders(),redirect:'manual'});expect(response.status).toBe(200);
-  const text=await response.text();const id=text.match(/request=([A-Za-z0-9_-]{43})/)![1];
-  const details=await api(`connections/${id}`,device.device_token);expect(details.status).toBe(200);
-  return {id,verifier,query,details:await details.json<any>()};
-}
-async function code(scope='anmm:read anmm:write'){
-  const transaction=await pending(scope);
-  const signature=await device.identity.sign(`connect:${transaction.id}:${transaction.details.challenge}`);
-  const approved=await api(`connections/${transaction.id}/approve`,device.device_token,{signature});expect(approved.status).toBe(200);
-  const resume=(await approved.json<any>()).continue_url;
-  expect((await SELF.fetch(resume,{redirect:'manual'})).status).toBe(401);
-  const completed=await SELF.fetch(resume,{headers:browserHeaders(),redirect:'manual'});expect(completed.status).toBe(302);
-  const redirect=new URL(completed.headers.get('location')!);expect(redirect.searchParams.get('state')).toBe(transaction.query.get('state'));expect(redirect.searchParams.get('iss')).toBe(base);
-  expect((await SELF.fetch(resume,{headers:browserHeaders(),redirect:'manual'})).status).toBe(401);
-  expect((await api(`connections/${transaction.id}/approve`,device.device_token,{signature})).status).toBe(410);
-  return {...transaction,code:redirect.searchParams.get('code')!};
-}
-async function exchange(values:Record<string,string>){return SELF.fetch(`${base}/oauth/token`,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:client,resource:`${base}/mcp`,...values}).toString()});}
-async function tokens(scope='anmm:read anmm:write') {
-  const issued=await code(scope);const response=await exchange({grant_type:'authorization_code',code:issued.code,code_verifier:issued.verifier,redirect_uri:'https://chatgpt.com/connector_platform/oauth/callback'});
-  expect(response.status).toBe(200);return {issued,...await response.json<any>()};
-}
-async function rpc(token:string,method:string,params?:unknown){
-  const response=await SELF.fetch(`${base}/mcp`,{method:'POST',headers:{...headers(token),accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:crypto.randomUUID(),method,params})});
-  return {response,body:await response.json<any>()};
-}
-async function call(token:string,name:string,args:unknown={}){const result=await rpc(token,'tools/call',{name,arguments:args});expect(result.response.status).toBe(200);expect(result.body.error).toBeUndefined();return result.body.result;}
-
-describe('signature-approved keyless OAuth and MCP',()=>{
-  it('binds approval to signature, account, challenge, browser and one use',async()=>{
-    const transaction=await pending();
-    expect((await api(`connections/${transaction.id}/approve`,device.device_token,{signature:random(64)})).status).toBe(403);
-    const wrong=await device.identity.sign(`connect:${transaction.id}:wrong`);
-    expect((await api(`connections/${transaction.id}/approve`,device.device_token,{signature:wrong})).status).toBe(403);
-    const other=await activeDevice();expect((await api(`connections/${transaction.id}`,other.device_token)).status).toBe(410);
-    await env.DB.prepare('UPDATE connections SET expires=0 WHERE id=?').bind(transaction.id).run();
-    expect((await api(`connections/${transaction.id}/approve`,device.device_token,{signature:wrong})).status).toBe(410);
-    const cancel=await pending();expect((await api(`connections/${cancel.id}/cancel`,device.device_token,{})).status).toBe(200);
-    expect((await api(`connections/${cancel.id}`,device.device_token)).status).toBe(410);
-    await code();
-  });
-  it('rejects redirect/resource substitution and missing S256',async()=>{
-    const t=await pending();
-    for(const [field,value] of [['redirect_uri','https://evil.example/callback'],['code_challenge_method','plain'],['resource','https://evil.example/mcp']]){
-      const query=new URLSearchParams(t.query);query.set(field,value);const response=await SELF.fetch(`${base}/authorize?${query}`,{headers:browserHeaders(),redirect:'manual'});
-      if(response.status===302){const redirect=new URL(response.headers.get('location')!);expect(redirect.origin).toBe('https://chatgpt.com');expect(redirect.searchParams.has('error')).toBe(true);}
-      else expect(response.status).toBeGreaterThanOrEqual(400);
-    }
-  });
-  it('rejects PKCE mismatch/code replay and enforces refreshed/downscoped tokens and expiration',async()=>{
-    const bad=await code();expect((await exchange({grant_type:'authorization_code',code:bad.code,code_verifier:random(),redirect_uri:'https://chatgpt.com/connector_platform/oauth/callback'})).status).toBe(400);
-    const replay=await tokens();expect((await exchange({grant_type:'authorization_code',code:replay.issued.code,code_verifier:replay.issued.verifier,redirect_uri:'https://chatgpt.com/connector_platform/oauth/callback'})).status).toBe(400);
-    expect((await rpc(replay.access_token,'tools/list')).response.status).toBe(401);
-    const t=await tokens();const listing=await rpc(t.access_token,'tools/list');expect(listing.response.status).toBe(200);expect(listing.body.result.tools.length).toBeGreaterThan(20);
-    const reduced=await exchange({grant_type:'refresh_token',refresh_token:t.refresh_token,scope:'anmm:read'});expect(reduced.status).toBe(200);const value=await reduced.json<any>();
-    expect((await call(value.access_token,'tasks.create',{title:'denied'})).isError).toBe(true);
-    expect((await rpc(value.access_token,'tools/list')).response.status).toBe(200);
-    expect(value.expires_in).toBe(3600);
-    const issuedAt=Date.now();vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(issuedAt+16*60000);
-    try {
-      expect((await rpc(value.access_token,'tools/list')).response.status).toBe(200);
-      vi.setSystemTime(issuedAt+61*60000);
-      expect((await rpc(value.access_token,'tools/list')).response.status).toBe(401);
-    } finally {vi.useRealTimers();}
-  });
-  it('keeps reads and failed operations free of database history writes and returns device offline',async()=>{
-    const t=await tokens();
-    const snapshot=async()=>Promise.all(['records','changes','commands'].map(table=>env.DB.prepare(`SELECT * FROM ${table} WHERE owner_id=? ORDER BY rowid`).bind(device.owner_id).all()));
-    const before=await snapshot();
-    expect((await call(t.access_token,'devices.list')).content[0].text).toBe('device_offline');
-    expect((await call(t.access_token,'tasks.get',{id:crypto.randomUUID()})).isError).toBe(true);
-    expect((await snapshot()).map(result=>result.results)).toEqual(before.map(result=>result.results));
-    for(const table of ['records','changes'])expect((await env.DB.prepare(`SELECT * FROM ${table} WHERE owner_id=? AND kind='audit'`).bind(device.owner_id).all()).results).toEqual([]);
-  });
-  it('relays plaintext transiently to an active client, preserves task URL inputs and stores no transcript',async()=>{
-    const t=await tokens();const response=await SELF.fetch(`${base}/api/v1/sync/ws`,{headers:{authorization:`Bearer ${device.device_token}`,upgrade:'websocket'}});
-    expect(response.status).toBe(101);const socket=response.webSocket!;socket.accept();
-    const offers=new Map<string,any>();
-    const sentinel='秘密 task ephemeral';const taskUrl='https://example.com/private-link';
-    socket.addEventListener('message',event=>{
-      const message=JSON.parse(String(event.data));
-      if(message.type==='mcp_offer'){
-        offers.set(message.operation_id,message);
-        socket.send(JSON.stringify({type:'mcp_accept',operation_id:message.operation_id}));
-      } else if(message.type==='mcp_execute'){
-        const offer=offers.get(message.operation_id);
-        socket.send(JSON.stringify({type:'mcp_result',operation_id:message.operation_id,isError:false,output:{id:crypto.randomUUID(),...offer.args}}));
-      }
+describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
+    it('advertises canonical issuer, DCR, CIMD and protected resource', async () => {
+        const metadata = await (
+            await SELF.fetch(`${base}/.well-known/oauth-authorization-server`)
+        ).json<any>();
+        expect(metadata).toMatchObject({
+            issuer: base,
+            authorization_endpoint: `${base}/authorize`,
+            token_endpoint: `${base}/oauth/token`,
+            registration_endpoint: `${base}/oauth/register`,
+            client_id_metadata_document_supported: true,
+        });
+        const resource = await (
+            await SELF.fetch(`${base}/.well-known/oauth-protected-resource/mcp`)
+        ).json<any>();
+        expect(resource).toMatchObject({ resource: `${base}/mcp`, authorization_servers: [base] });
     });
-    try {
-      const task=await call(t.access_token,'tasks.create',{title:sentinel,url:taskUrl});expect(task.isError).toBe(false);
-      const value=JSON.parse(task.content[0].text);expect(value).toMatchObject({title:sentinel,url:taskUrl});
-      const schema=(await rpc(t.access_token,'tools/list')).body.result.tools.find((tool:any)=>tool.name==='tasks.update').inputSchema;
-      expect(schema.properties.url).toBeDefined();
-      const dump=JSON.stringify(await Promise.all(['records','changes','commands','auth_flows','connections'].map(table=>env.DB.prepare(`SELECT * FROM ${table} WHERE owner_id=?`).bind(device.owner_id).all())));
-      expect(dump).not.toContain(sentinel);expect(dump).not.toContain(taskUrl);expect(dump).not.toContain('masterKey');
-      const kv=await env.OAUTH_KV.list();const values=[];for(const key of kv.keys)values.push(await env.OAUTH_KV.get(key.name));
-      expect(JSON.stringify(values)).not.toContain(sentinel);expect(JSON.stringify(values)).not.toContain(taskUrl);
-    } finally {socket.close(1000,'test complete');}
-  });
-  it('revokes access and refresh credentials immediately using account epoch',async()=>{
-    const t=await tokens();expect((await rpc(t.access_token,'tools/list')).response.status).toBe(200);
-    expect((await api('connections/revoke',device.device_token,{})).status).toBe(200);
-    expect(await env.DB.prepare('SELECT mcp_epoch FROM accounts WHERE owner_id=?').bind(device.owner_id).first()).toEqual({mcp_epoch:1});
-    expect((await rpc(t.access_token,'tools/list')).response.status).toBe(401);
-    expect((await exchange({grant_type:'refresh_token',refresh_token:t.refresh_token})).status).toBe(400);
-  });
+    it('requires matching device signature, key, owner and pending transaction', async () => {
+        const f = await oauthFixture(),
+            t = await f.pending();
+        const signature = await f.device.identity.sign(
+            connectionMessage(
+                base,
+                f.device.owner_id,
+                t.id,
+                t.details.challenge,
+                f.device.identity.keyId,
+            ),
+        );
+        for (const body of [
+            { signature, master_key: random(), key_id: f.device.identity.keyId },
+            {
+                signature: random(64),
+                master_key: f.device.identity.masterKey,
+                key_id: f.device.identity.keyId,
+            },
+        ])
+            expect(
+                (await api(`connections/${t.id}/approve`, f.device.device_token, body)).status,
+            ).toBe(403);
+        const other = await activeDevice();
+        expect((await api(`connections/${t.id}`, other.device_token)).status).toBe(410);
+        expect((await api(`connections/${t.id}/cancel`, f.device.device_token, {})).status).toBe(
+            200,
+        );
+        expect((await api(`connections/${t.id}`, f.device.device_token)).status).toBe(410);
+        await f.code();
+    });
+    it('validates redirect, resource and S256 before consent', async () => {
+        const f = await oauthFixture(),
+            t = await f.pending();
+        for (const [field, value] of [
+            ['redirect_uri', 'https://evil.example/callback'],
+            ['resource', 'https://evil.example/mcp'],
+            ['code_challenge_method', 'plain'],
+        ]) {
+            const q = new URLSearchParams(t.query);
+            q.set(field, value);
+            const r = await SELF.fetch(`${base}/authorize?${q}`, { redirect: 'manual' });
+            if (r.status === 302) {
+                const target = new URL(r.headers.get('location')!);
+                expect(target.origin).toBe('https://client.example');
+                expect(target.searchParams.has('error')).toBe(true);
+            } else expect(r.status).toBe(400);
+        }
+    });
+    it('rejects wrong PKCE and code replay; enforces narrowed scopes', async () => {
+        const f = await oauthFixture(),
+            c = await f.code();
+        expect(
+            (
+                await f.exchange({
+                    grant_type: 'authorization_code',
+                    code: c.code,
+                    code_verifier: random(),
+                    redirect_uri: 'https://client.example/callback',
+                })
+            ).status,
+        ).toBe(400);
+        const replay = await f.tokens();
+        expect(
+            (
+                await f.exchange({
+                    grant_type: 'authorization_code',
+                    code: replay.issued.code,
+                    code_verifier: replay.issued.verifier,
+                    redirect_uri: 'https://client.example/callback',
+                })
+            ).status,
+        ).toBe(400);
+        expect((await rpc(replay.access_token, 'tools/list')).response.status).toBe(401);
+        const t = await f.tokens();
+        expect((await rpc(t.access_token, 'tools/list')).response.status).toBe(200);
+        const reduced = await f.exchange({
+            grant_type: 'refresh_token',
+            refresh_token: t.refresh_token,
+            scope: 'mcp anmm:read',
+        });
+        expect(reduced.status).toBe(200);
+        const value = await reduced.json<any>();
+        expect((await call(value.access_token, 'tasks.create', { title: 'denied' })).isError).toBe(
+            true,
+        );
+        expect((await rpc(value.access_token, 'resources/list')).response.status).toBe(200);
+        expect(value.expires_in).toBe(3600);
+    });
+    it('omits refresh credentials without offline consent', async () => {
+        const t = await (await oauthFixture()).tokens('mcp anmm:read');
+        expect(t.refresh_token).toBeUndefined();
+    });
+    it('requires raw access credentials; keeps content and master keys out of D1/KV', async () => {
+        const f = await oauthFixture(),
+            t = await f.tokens();
+        expect((await authenticateToken(bindings, t.access_token)).props.masterKey).toBe(
+            f.device.identity.masterKey,
+        );
+        for (const secret of [await hash(t.access_token), bindings.AUTH_SECRET, t.refresh_token])
+            await expect(authenticateToken(bindings, secret)).rejects.toThrow();
+        const sentinel = '秘密 oauth task';
+        const result = await call(t.access_token, 'tasks.create', {
+            title: sentinel,
+            url: 'https://example.com/private',
+        });
+        expect(result.isError).toBe(false);
+        expect(JSON.parse(result.content[0].text)).toMatchObject({ title: sentinel });
+        const d1 = JSON.stringify(
+            await database
+                .db({ DB: env.DB })
+                .select()
+                .from(database.records)
+                .all()
+                .then((results) => ({ results })),
+        );
+        const listed = await bindings.OAUTH_KV.list();
+        const kv = JSON.stringify(
+            await Promise.all(listed.keys.map((k) => bindings.OAUTH_KV.get(k.name))),
+        );
+        for (const stored of [d1, kv])
+            for (const secret of [
+                sentinel,
+                f.device.identity.masterKey,
+                t.access_token,
+                t.refresh_token,
+            ])
+                expect(stored).not.toContain(secret);
+    });
+    it('expires access after an hour; accepts offline refresh later', async () => {
+        const f = await oauthFixture(),
+            t = await f.tokens(),
+            now = Date.now();
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            vi.setSystemTime(now + 61 * 60000);
+            expect((await rpc(t.access_token, 'tools/list')).response.status).toBe(401);
+            expect(
+                (await f.exchange({ grant_type: 'refresh_token', refresh_token: t.refresh_token }))
+                    .status,
+            ).toBe(200);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+    it('uses D1 epoch to revoke access and refresh immediately', async () => {
+        const f = await oauthFixture(),
+            t = await f.tokens();
+        expect((await api('connections/revoke', f.device.device_token, {})).status).toBe(200);
+        expect((await rpc(t.access_token, 'tools/list')).response.status).toBe(401);
+        expect(
+            (await f.exchange({ grant_type: 'refresh_token', refresh_token: t.refresh_token }))
+                .status,
+        ).toBe(400);
+    });
+    it('rejects legacy MCP, origin port changes, oversized bodies and missing auth', async () => {
+        const t = await (await oauthFixture()).tokens();
+        const r = await SELF.fetch(`${base}/mcp`, {
+            method: 'POST',
+            headers: { ...headers(t.access_token), accept: 'application/json, text/event-stream' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        });
+        expect(r.status).toBe(400);
+        for (const origin of ['https://test.example:444', 'https://other.example'])
+            expect(
+                (
+                    await SELF.fetch(`${base}/mcp`, {
+                        method: 'POST',
+                        headers: { ...headers(t.access_token), origin },
+                        body: '{}',
+                    })
+                ).status,
+            ).toBe(403);
+        expect(
+            (
+                await SELF.fetch(`${base}/mcp`, {
+                    method: 'POST',
+                    headers: headers(t.access_token),
+                    body: ' '.repeat(1000001),
+                })
+            ).status,
+        ).toBe(413);
+        const unauthorized = await SELF.fetch(`${base}/mcp`, {
+            method: 'POST',
+            headers: headers(),
+            body: '{',
+        });
+        expect(unauthorized.status).toBe(401);
+        expect(unauthorized.headers.get('www-authenticate')).toContain('resource_metadata=');
+    });
+    it('supports CIMD consent with escaped display fields and browser-bound denial', async () => {
+        const client = 'https://client.example/oauth-metadata.json';
+        const original = globalThis.fetch;
+        const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
+            String(input) === client
+                ? Promise.resolve(
+                      Response.json({
+                          client_id: client,
+                          client_name: '<script>untrusted</script>',
+                          redirect_uris: ['https://client.example/callback'],
+                          grant_types: ['authorization_code'],
+                          response_types: ['code'],
+                          token_endpoint_auth_method: 'none',
+                      }),
+                  )
+                : original(input, init),
+        );
+        try {
+            const q = new URLSearchParams({
+                client_id: client,
+                redirect_uri: 'https://client.example/callback',
+                response_type: 'code',
+                scope: 'mcp anmm:read',
+                resource: `${base}/mcp`,
+                state: random(),
+                code_challenge: await hash(random()),
+                code_challenge_method: 'S256',
+            });
+            const consent = await SELF.fetch(`${base}/authorize?${q}`, { redirect: 'manual' });
+            expect(consent.status).toBe(200);
+            const html = await consent.text();
+            expect(html).toContain('&lt;script&gt;untrusted&lt;/script&gt;');
+            expect(html).not.toContain('<script>untrusted</script>');
+            const handle = html.match(/name="handle" value="([^"]+)"/)![1];
+            const form = new URLSearchParams({ handle, decision: 'deny' });
+            const rejected = await SELF.fetch(`${base}/authorize`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/x-www-form-urlencoded' },
+                body: form.toString(),
+                redirect: 'manual',
+            });
+            expect(rejected.status).toBe(400);
+            const denied = await SELF.fetch(`${base}/authorize`, {
+                method: 'POST',
+                headers: {
+                    'content-type': 'application/x-www-form-urlencoded',
+                    cookie: consent.headers
+                        .getSetCookie()
+                        .map((c) => c.split(';')[0])
+                        .join('; '),
+                },
+                body: form.toString(),
+                redirect: 'manual',
+            });
+            expect(denied.status).toBe(302);
+            expect(new URL(denied.headers.get('location')!).searchParams.get('error')).toBe(
+                'access_denied',
+            );
+        } finally {
+            spy.mockRestore();
+        }
+    });
+    it('does not return tokens if encrypted KV persistence fails', async () => {
+        const f = await oauthFixture(),
+            issued = await f.code();
+        const spy = vi
+            .spyOn(bindings.OAUTH_KV, 'put')
+            .mockRejectedValue(new Error('private-persistence-error'));
+        const ctx = createExecutionContext();
+        try {
+            const response = await worker.fetch(
+                new Request(`${base}/oauth/token`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+                    body: new URLSearchParams({
+                        client_id: f.client,
+                        resource: `${base}/mcp`,
+                        grant_type: 'authorization_code',
+                        code: issued.code,
+                        code_verifier: issued.verifier,
+                        redirect_uri: 'https://client.example/callback',
+                    }),
+                }),
+                bindings,
+                ctx,
+            );
+            expect(response.status).toBeGreaterThanOrEqual(400);
+            const body = await response.text();
+            expect(body).not.toContain('access_token');
+            expect(body).not.toContain('private-persistence-error');
+        } finally {
+            spy.mockRestore();
+            await waitOnExecutionContext(ctx);
+        }
+    });
 });

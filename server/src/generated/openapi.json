@@ -1,0 +1,1854 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ANMM",
+    "description": "Development documentation",
+    "version": "1.0.1-test"
+  },
+  "servers": [
+    {
+      "url": "https://anmm-v2.pexisgle.dev"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "deviceToken": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "EnrollResponse": {
+        "type": "object",
+        "properties": {
+          "owner_id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "setup_required": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signing_public": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ciphertext": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signing_message": {
+            "type": "string"
+          },
+          "device_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner_id",
+          "device_id",
+          "request_id",
+          "challenge",
+          "expires_at",
+          "setup_required",
+          "state",
+          "key_id",
+          "signing_public",
+          "ciphertext",
+          "signing_message",
+          "device_token"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "enroll": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 20
+          },
+          "verifier": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 43
+          }
+        },
+        "required": [
+          "ticket",
+          "verifier"
+        ],
+        "additionalProperties": false,
+        "x-strip": false
+      },
+      "Enrollment": {
+        "type": "object",
+        "properties": {
+          "owner_id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "setup_required": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "key_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signing_public": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ciphertext": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signing_message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner_id",
+          "device_id",
+          "request_id",
+          "challenge",
+          "expires_at",
+          "setup_required",
+          "state",
+          "key_id",
+          "signing_public",
+          "ciphertext",
+          "signing_message"
+        ]
+      },
+      "ActiveEnrollment": {
+        "type": "object",
+        "properties": {
+          "owner_id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "signing_public": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "owner_id",
+          "device_id",
+          "key_id",
+          "signing_public",
+          "state"
+        ]
+      },
+      "activate": {
+        "type": "object",
+        "properties": {
+          "key_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "signing_public": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "signature": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "key_id",
+          "signing_public",
+          "signature"
+        ],
+        "additionalProperties": false,
+        "x-strip": false
+      },
+      "Cancelled": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancelled"
+        ]
+      },
+      "Approved": {
+        "type": "object",
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approved"
+        ]
+      },
+      "approveEnrollment": {
+        "type": "object",
+        "properties": {
+          "ciphertext": {
+            "type": "string",
+            "maxLength": 65536,
+            "minLength": 1
+          },
+          "signature": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "ciphertext",
+          "signature"
+        ],
+        "additionalProperties": false,
+        "x-strip": false
+      },
+      "Connection": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "redirect_origin": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "request_id",
+          "client_name",
+          "redirect_origin",
+          "scopes",
+          "challenge",
+          "expires_at"
+        ]
+      },
+      "Continue": {
+        "type": "object",
+        "properties": {
+          "continue_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "continue_url"
+        ]
+      },
+      "approveConnection": {
+        "type": "object",
+        "properties": {
+          "signature": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "master_key": {
+            "type": "string",
+            "maxLength": 43,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "x-base64": [
+              32,
+              32
+            ]
+          },
+          "key_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": [
+          "signature",
+          "master_key",
+          "key_id"
+        ],
+        "additionalProperties": false,
+        "x-strip": false
+      },
+      "Revoked": {
+        "type": "object",
+        "properties": {
+          "revoked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ]
+      },
+      "SyncResponse": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "notification",
+                    "task",
+                    "memo",
+                    "alarm",
+                    "location",
+                    "question",
+                    "report",
+                    "device"
+                  ],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991,
+                  "format": "int64"
+                },
+                "mutation_id": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+                },
+                "envelope": {
+                  "type": "object",
+                  "properties": {
+                    "v": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1,
+                      "format": "int64"
+                    },
+                    "alg": {
+                      "enum": [
+                        "A256GCM"
+                      ],
+                      "type": "string"
+                    },
+                    "key_id": {
+                      "type": "string",
+                      "maxLength": 43,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "x-base64": [
+                        32,
+                        32
+                      ]
+                    },
+                    "nonce": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "x-base64": [
+                        12,
+                        12
+                      ]
+                    },
+                    "ciphertext": {
+                      "type": "string",
+                      "maxLength": 349526,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "x-base64": [
+                        16,
+                        262144
+                      ]
+                    }
+                  },
+                  "required": [
+                    "v",
+                    "alg",
+                    "key_id",
+                    "nonce",
+                    "ciphertext"
+                  ],
+                  "additionalProperties": false,
+                  "x-strip": false
+                },
+                "seq": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "version",
+                "mutation_id",
+                "envelope",
+                "seq"
+              ]
+            }
+          },
+          "accepted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mutation_id": {
+                  "type": "string"
+                },
+                "record": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "enum": [
+                        "notification",
+                        "task",
+                        "memo",
+                        "alarm",
+                        "location",
+                        "question",
+                        "report",
+                        "device"
+                      ],
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991,
+                      "format": "int64"
+                    },
+                    "mutation_id": {
+                      "type": "string",
+                      "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+                    },
+                    "envelope": {
+                      "type": "object",
+                      "properties": {
+                        "v": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1,
+                          "format": "int64"
+                        },
+                        "alg": {
+                          "enum": [
+                            "A256GCM"
+                          ],
+                          "type": "string"
+                        },
+                        "key_id": {
+                          "type": "string",
+                          "maxLength": 43,
+                          "minLength": 1,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "x-base64": [
+                            32,
+                            32
+                          ]
+                        },
+                        "nonce": {
+                          "type": "string",
+                          "maxLength": 16,
+                          "minLength": 1,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "x-base64": [
+                            12,
+                            12
+                          ]
+                        },
+                        "ciphertext": {
+                          "type": "string",
+                          "maxLength": 349526,
+                          "minLength": 1,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "x-base64": [
+                            16,
+                            262144
+                          ]
+                        }
+                      },
+                      "required": [
+                        "v",
+                        "alg",
+                        "key_id",
+                        "nonce",
+                        "ciphertext"
+                      ],
+                      "additionalProperties": false,
+                      "x-strip": false
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "version",
+                    "mutation_id",
+                    "envelope"
+                  ],
+                  "x-strip": true
+                }
+              },
+              "required": [
+                "mutation_id",
+                "record"
+              ]
+            }
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mutation_id": {
+                  "type": "string"
+                },
+                "current": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "notification",
+                            "task",
+                            "memo",
+                            "alarm",
+                            "location",
+                            "question",
+                            "report",
+                            "device"
+                          ],
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string",
+                          "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991,
+                          "format": "int64"
+                        },
+                        "mutation_id": {
+                          "type": "string",
+                          "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+                        },
+                        "envelope": {
+                          "type": "object",
+                          "properties": {
+                            "v": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1,
+                              "format": "int64"
+                            },
+                            "alg": {
+                              "enum": [
+                                "A256GCM"
+                              ],
+                              "type": "string"
+                            },
+                            "key_id": {
+                              "type": "string",
+                              "maxLength": 43,
+                              "minLength": 1,
+                              "pattern": "^[A-Za-z0-9_-]+$",
+                              "x-base64": [
+                                32,
+                                32
+                              ]
+                            },
+                            "nonce": {
+                              "type": "string",
+                              "maxLength": 16,
+                              "minLength": 1,
+                              "pattern": "^[A-Za-z0-9_-]+$",
+                              "x-base64": [
+                                12,
+                                12
+                              ]
+                            },
+                            "ciphertext": {
+                              "type": "string",
+                              "maxLength": 349526,
+                              "minLength": 1,
+                              "pattern": "^[A-Za-z0-9_-]+$",
+                              "x-base64": [
+                                16,
+                                262144
+                              ]
+                            }
+                          },
+                          "required": [
+                            "v",
+                            "alg",
+                            "key_id",
+                            "nonce",
+                            "ciphertext"
+                          ],
+                          "additionalProperties": false,
+                          "x-strip": false
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "id",
+                        "version",
+                        "mutation_id",
+                        "envelope"
+                      ],
+                      "x-strip": true
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "retired": {
+                  "type": "boolean"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "mutation_id",
+                "current"
+              ]
+            }
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "claim": {
+            "type": "object",
+            "properties": {
+              "claim_token": {
+                "type": "string"
+              },
+              "commands": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "envelope": {
+                      "type": "object",
+                      "properties": {
+                        "v": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1,
+                          "format": "int64"
+                        },
+                        "alg": {
+                          "enum": [
+                            "A256GCM"
+                          ],
+                          "type": "string"
+                        },
+                        "key_id": {
+                          "type": "string",
+                          "maxLength": 43,
+                          "minLength": 1,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "x-base64": [
+                            32,
+                            32
+                          ]
+                        },
+                        "nonce": {
+                          "type": "string",
+                          "maxLength": 16,
+                          "minLength": 1,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "x-base64": [
+                            12,
+                            12
+                          ]
+                        },
+                        "ciphertext": {
+                          "type": "string",
+                          "maxLength": 349526,
+                          "minLength": 1,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "x-base64": [
+                            16,
+                            262144
+                          ]
+                        }
+                      },
+                      "required": [
+                        "v",
+                        "alg",
+                        "key_id",
+                        "nonce",
+                        "ciphertext"
+                      ],
+                      "additionalProperties": false,
+                      "x-strip": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "envelope"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "claim_token",
+              "commands"
+            ]
+          }
+        },
+        "required": [
+          "cursor",
+          "has_more",
+          "items",
+          "accepted",
+          "conflicts"
+        ]
+      },
+      "sync": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "format": "int64",
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "format": "int64",
+            "default": 100
+          },
+          "mutations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "notification",
+                    "task",
+                    "memo",
+                    "alarm",
+                    "location",
+                    "question",
+                    "report",
+                    "device"
+                  ],
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+                },
+                "base_version": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740990,
+                  "format": "int64"
+                },
+                "mutation_id": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+                },
+                "envelope": {
+                  "type": "object",
+                  "properties": {
+                    "v": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1,
+                      "format": "int64"
+                    },
+                    "alg": {
+                      "enum": [
+                        "A256GCM"
+                      ],
+                      "type": "string"
+                    },
+                    "key_id": {
+                      "type": "string",
+                      "maxLength": 43,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "x-base64": [
+                        32,
+                        32
+                      ]
+                    },
+                    "nonce": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "x-base64": [
+                        12,
+                        12
+                      ]
+                    },
+                    "ciphertext": {
+                      "type": "string",
+                      "maxLength": 349526,
+                      "minLength": 1,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "x-base64": [
+                        16,
+                        262144
+                      ]
+                    }
+                  },
+                  "required": [
+                    "v",
+                    "alg",
+                    "key_id",
+                    "nonce",
+                    "ciphertext"
+                  ],
+                  "additionalProperties": false,
+                  "x-strip": false
+                },
+                "commands": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "maxLength": 43,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "x-base64": [
+                          32,
+                          32
+                        ]
+                      },
+                      "device_id": {
+                        "type": "string",
+                        "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
+                      },
+                      "envelope": {
+                        "type": "object",
+                        "properties": {
+                          "v": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1,
+                            "format": "int64"
+                          },
+                          "alg": {
+                            "enum": [
+                              "A256GCM"
+                            ],
+                            "type": "string"
+                          },
+                          "key_id": {
+                            "type": "string",
+                            "maxLength": 43,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]+$",
+                            "x-base64": [
+                              32,
+                              32
+                            ]
+                          },
+                          "nonce": {
+                            "type": "string",
+                            "maxLength": 16,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]+$",
+                            "x-base64": [
+                              12,
+                              12
+                            ]
+                          },
+                          "ciphertext": {
+                            "type": "string",
+                            "maxLength": 349526,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9_-]+$",
+                            "x-base64": [
+                              16,
+                              262144
+                            ]
+                          }
+                        },
+                        "required": [
+                          "v",
+                          "alg",
+                          "key_id",
+                          "nonce",
+                          "ciphertext"
+                        ],
+                        "additionalProperties": false,
+                        "x-strip": false
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "device_id",
+                      "envelope"
+                    ],
+                    "additionalProperties": false,
+                    "x-strip": false
+                  },
+                  "maxItems": 256,
+                  "default": []
+                },
+                "purge_history": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "base_version",
+                "mutation_id",
+                "envelope"
+              ],
+              "additionalProperties": false,
+              "x-strip": false
+            },
+            "maxItems": 50,
+            "default": []
+          },
+          "include_devices": {
+            "type": "boolean"
+          },
+          "claim_commands": {
+            "type": "boolean"
+          },
+          "suppress_self_hint": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "x-strip": false
+      },
+      "PushRegistered": {
+        "type": "object",
+        "properties": {
+          "registered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "registered"
+        ],
+        "additionalProperties": false,
+        "x-strip": false
+      },
+      "pushRegistration": {
+        "type": "object",
+        "properties": {
+          "fid": {
+            "type": "string",
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "^\\S+$"
+          }
+        },
+        "required": [
+          "fid"
+        ],
+        "additionalProperties": false,
+        "x-strip": false
+      },
+      "Acknowledged": {
+        "type": "object",
+        "properties": {
+          "acknowledged": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "acknowledged"
+        ]
+      },
+      "commandAck": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 43,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "x-base64": [
+                32,
+                32
+              ]
+            },
+            "maxItems": 25,
+            "uniqueItems": true
+          },
+          "claim_token": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 40
+          }
+        },
+        "required": [
+          "ids",
+          "claim_token"
+        ],
+        "additionalProperties": false,
+        "x-strip": false
+      },
+      "SignedOut": {
+        "type": "object",
+        "properties": {
+          "signed_out": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signed_out"
+        ]
+      }
+    },
+    "parameters": {
+      "tokenParams": {
+        "in": "path",
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "required": true
+      }
+    }
+  },
+  "paths": {
+    "/api/enroll": {
+      "post": {
+        "operationId": "enroll",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/enroll"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/enrollment": {
+      "get": {
+        "operationId": "getEnrollment",
+        "tags": [
+          "Pending"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Enrollment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteEnrollment",
+        "tags": [
+          "Pending"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cancelled"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/enrollment/initialize": {
+      "post": {
+        "operationId": "initializeEnrollment",
+        "tags": [
+          "Pending"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveEnrollment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/activate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/enrollment/complete": {
+      "post": {
+        "operationId": "completeEnrollment",
+        "tags": [
+          "Pending"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveEnrollment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/activate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/enrollment/cancel": {
+      "post": {
+        "operationId": "cancelEnrollment",
+        "tags": [
+          "Pending"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cancelled"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/enrollments/{id}": {
+      "get": {
+        "operationId": "enrollmentDetails",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Enrollment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/tokenParams"
+          }
+        ]
+      }
+    },
+    "/api/enrollments/{id}/approve": {
+      "post": {
+        "operationId": "approveEnrollment",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approved"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/tokenParams"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/approveEnrollment"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/connections/{id}": {
+      "get": {
+        "operationId": "connectionDetails",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Connection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/tokenParams"
+          }
+        ]
+      }
+    },
+    "/api/connections/{id}/approve": {
+      "post": {
+        "operationId": "approveConnection",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Continue"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/tokenParams"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/approveConnection"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/connections/{id}/cancel": {
+      "post": {
+        "operationId": "cancelConnection",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cancelled"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/tokenParams"
+          }
+        ]
+      }
+    },
+    "/api/connections/revoke": {
+      "post": {
+        "operationId": "revokeConnections",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revoked"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/sync": {
+      "post": {
+        "operationId": "sync",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sync"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/current/push": {
+      "put": {
+        "operationId": "registerPush",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Push target registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushRegistered"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/pushRegistration"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePush",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Push target removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushRegistered"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/commands/ack": {
+      "post": {
+        "operationId": "ackCommands",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/commandAck"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/logout": {
+      "post": {
+        "operationId": "logout",
+        "tags": [
+          "Anmm"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOut"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

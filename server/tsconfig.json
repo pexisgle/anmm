@@ -1,8 +1,22 @@
 {
-  "compilerOptions": {
-    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
-    "strict": true, "noEmit": true, "skipLibCheck": true,
-    "lib": ["ES2022", "DOM"], "types": ["@cloudflare/workers-types", "node"]
-  },
-  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"]
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "strict": true,
+        "noEmit": true,
+        "skipLibCheck": true,
+        "resolveJsonModule": true,
+        "lib": ["ES2022"],
+        "types": ["node"]
+    },
+    "include": [
+        "worker-configuration.d.ts",
+        "src/**/*.ts",
+        "test/**/*.ts",
+        "vitest.config.ts",
+        "drizzle.config.ts",
+        "drizzle.local.config.ts",
+        "generate.ts"
+    ]
 }

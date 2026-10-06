@@ -10,174 +10,503 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
+import androidx.datastore.preferences.core.*
+import dev.pexisgle.anmm.alarm.alarmMode
+import dev.pexisgle.anmm.alarm.alarmModeLabel
+import dev.pexisgle.anmm.crypto.KeyCrypto
+import dev.pexisgle.anmm.data.LocalRecord
+import dev.pexisgle.anmm.data.isInternalNotification
+import dev.pexisgle.anmm.data.long
+import dev.pexisgle.anmm.data.string
+import dev.pexisgle.anmm.network.taskLinkIntent
+import dev.pexisgle.anmm.ui.RecordItem
+import dev.pexisgle.anmm.ui.absent
+import dev.pexisgle.anmm.ui.formatTime
+import dev.pexisgle.anmm.ui.priorityLabel
+import dev.pexisgle.anmm.ui.questionActions
+import dev.pexisgle.anmm.ui.questionPending
+import dev.pexisgle.anmm.ui.recordItems
+import dev.pexisgle.anmm.ui.repeatLabel
+import dev.pexisgle.anmm.ui.severityLabel
+import dev.pexisgle.anmm.ui.taskDetails
+import dev.pexisgle.anmm.ui.timestamp
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 object Notice {
-    const val SERVICE_ID=1
-    const val ITEM_ID=100
-    const val TASK_CHANNEL="tasks"
-    const val QUESTION_CHANNEL="questions"
-    const val REPORT_CHANNEL="reports"
-    const val MESSAGE_CHANNEL="messages"
-    const val ALARM_CHANNEL="alarms"
-    const val ALARM_NOTICE_CHANNEL="alarms_notice_v4"
-    const val ALARM_RING_CHANNEL="alarms_ringing_v4"
-    const val CONTENT_GROUP="anmm.content"
-    const val QUESTION_GROUP="anmm.questions"
-    private val mutex=Mutex()
-    private fun preferences(context: Context)=context.getSharedPreferences("notice_state_v1",Context.MODE_PRIVATE)
+    const val SERVICE_ID = 1
+    const val ITEM_ID = 100
+    const val TASK_CHANNEL = "tasks"
+    const val QUESTION_CHANNEL = "questions"
+    const val REPORT_CHANNEL = "reports"
+    const val MESSAGE_CHANNEL = "messages"
+    const val ALARM_CHANNEL = "alarms"
+    const val ALARM_NOTICE_CHANNEL = "alarms_notice_v4"
+    const val ALARM_RING_CHANNEL = "alarms_ringing_v4"
+    const val CONTENT_GROUP = "anmm.content"
+    const val QUESTION_GROUP = "anmm.questions"
+    private val mutex = Mutex()
+
+    private fun preferences(context: Context) =
+        (context.applicationContext as AnmmApplication).stores.notices
+
     fun channels(context: Context) {
-        val manager=context.getSystemService(NotificationManager::class.java)
-        listOf(Triple(TASK_CHANNEL,"TODO / メモ",NotificationManager.IMPORTANCE_HIGH),Triple(QUESTION_CHANNEL,"回答待ちの質問",NotificationManager.IMPORTANCE_HIGH),Triple(REPORT_CHANNEL,"レポート",NotificationManager.IMPORTANCE_DEFAULT),Triple(MESSAGE_CHANNEL,"ChatGPTからの通知",NotificationManager.IMPORTANCE_DEFAULT),Triple(ALARM_CHANNEL,"アラーム",NotificationManager.IMPORTANCE_HIGH)).forEach {(id,name,importance)->
-            manager.createNotificationChannel(NotificationChannel(id,name,importance).apply {description=when(id){TASK_CHANNEL->"常駐のTODOとメモ入力、各TODOの完了操作";QUESTION_CHANNEL->"選択肢・文字入力で回答できる質問";REPORT_CHANNEL->"詳細を開いて読めるレポート";ALARM_CHANNEL->"登録した時刻に鳴るアラーム";else->"ChatGPTが端末へ送った通知"};setShowBadge(id!=TASK_CHANNEL);lockscreenVisibility=Notification.VISIBILITY_PRIVATE})
-        }
-        listOf(ALARM_NOTICE_CHANNEL to "アラーム：通知のみ",ALARM_RING_CHANNEL to "アラーム：鳴動・停止").forEach {(id,name)->manager.createNotificationChannel(NotificationChannel(id,name,if(id==ALARM_RING_CHANNEL)NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT).apply {setSound(null,null);enableVibration(false);lockscreenVisibility=Notification.VISIBILITY_PRIVATE;description="音と振動は選択したアラーム動作に従います"})}
-    }
-    fun open(context: Context,kind: String="task",id: String?=null): PendingIntent {
-        val intent=Intent(context,MainActivity::class.java).setAction("anmm.open").setData(Uri.parse("anmm-notice://$kind/${id.orEmpty()}"))
-            .putExtra("destination",kind).putExtra("record_id",id).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        return PendingIntent.getActivity(context,0,intent,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    }
-    fun action(context: Context,name: String,id: String,option: String?=null,mutable: Boolean=false): PendingIntent {
-        val intent=Intent(context,ActionReceiver::class.java).setAction(name).putExtra("id",id).putExtra("option",option)
-            .setData(Uri.Builder().scheme("anmm-action").authority(name).appendPath(id).appendPath(option.orEmpty()).build())
-        return PendingIntent.getBroadcast(context,0,intent,PendingIntent.FLAG_UPDATE_CURRENT or if(mutable)PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE)
-    }
-    fun allowed(context: Context)=NotificationManagerCompat.from(context).areNotificationsEnabled()&&(Build.VERSION.SDK_INT<33||ContextCompat.checkSelfPermission(context,Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED)
-    fun channelEnabled(context: Context,channel: String)=allowed(context)&&(context.getSystemService(NotificationManager::class.java).getNotificationChannel(channel)?.importance?:0)>0
-    fun post(context: Context,id: Int,notification: Notification) {if(!allowed(context))return;try {NotificationManagerCompat.from(context).notify(id,notification)}catch(_:SecurityException){}}
-    private fun post(context: Context,tag: String,notification: Notification) {if(!allowed(context))return;try {NotificationManagerCompat.from(context).notify(tag,ITEM_ID,notification)}catch(_:SecurityException){}}
-    private fun base(context: Context,channel: String,kind: String,id: String?=null)=NotificationCompat.Builder(context,channel).setSmallIcon(R.drawable.ic_anmm_notification).setColor(0xFF236A60.toInt()).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open(context,kind,id)).setOnlyAlertOnce(true)
-    fun connection(context: Context)=overview(context,emptyList(),emptyList(),"接続を準備しています")
-    fun overview(context: Context,tasks: List<RecordItem>,memos: List<RecordItem>,realtime: String): Notification {
-        val preview="${if(tasks.isEmpty())"TODOなし"else"TODO ${tasks.size}件"} / ${if(memos.isEmpty())"メモなし"else"メモ ${memos.size}件"}"
-        return base(context,TASK_CHANNEL,"task").setContentTitle("TODO / メモ").setContentText(preview)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(preview)).setSubText(realtime)
-            .setGroup(CONTENT_GROUP).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-            .setDeleteIntent(action(context,"restore","overview")).setOngoing(true).setAutoCancel(false).setSilent(true)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).setCategory(NotificationCompat.CATEGORY_STATUS)
-            .addAction(NotificationCompat.Action.Builder(R.drawable.ic_anmm_notification,"メモを追加",action(context,"memo","new",mutable=true)).addRemoteInput(RemoteInput.Builder("text").setLabel("メモを入力").build()).build()).build()
-    }
-    fun task(context: Context,item: RecordItem): Notification {
-        val builder=base(context,TASK_CHANNEL,"task",item.id)
-        .setContentTitle("${priorityLabel(item.data.long("priority"))} · ${item.title}").setContentText(taskDetails(item.data))
-        .setStyle(NotificationCompat.BigTextStyle().bigText(taskDetails(item.data))).setSubText("TODO")
-        .setWhen(0).setShowWhen(false).setSortKey("%019d".format(item.data.timestamp("due_at")?:Long.MAX_VALUE))
-        .setGroup(CONTENT_GROUP).setSilent(true).setOngoing(true).setAutoCancel(false).setCategory(NotificationCompat.CATEGORY_REMINDER)
-        .setDeleteIntent(action(context,"restore",item.id)).addAction(0,"完了にする",action(context,"complete",item.id))
-        taskLinkIntent(item.data.string("url"))?.let {intent->
-            if(Build.VERSION.SDK_INT>=29) intent.identifier="task-link:${item.id}"
-            builder.addAction(0,"リンクを開く",PendingIntent.getActivity(context,item.id.hashCode(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-        }
-        return builder.build()
-    }
-    fun question(context: Context,item: RecordItem,queued: Boolean=false): Notification {
-        val data=item.data;val actions=questionActions(data)
-        val builder=base(context,QUESTION_CHANNEL,"question",item.id).setContentTitle(if(queued)"回答を送信待ち"else"ChatGPTからの質問")
-            .setContentText(data.string("prompt")).setStyle(NotificationCompat.BigTextStyle().bigText(data.string("prompt")))
-            .setSubText(if(queued)"接続が戻ると自動で送信します"else"回答待ち").setWhen(data.long("created_at")).setShowWhen(true)
-            .setGroup(QUESTION_GROUP).setOngoing(true).setAutoCancel(false).setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setDeleteIntent(action(context,"restore",item.id))
-        data.timestamp("expires_at")?.let {builder.setTimeoutAfter((it-System.currentTimeMillis()).coerceAtLeast(1))}
-        if(!queued) {
-            actions.choices.forEach {option->builder.addAction(0,option.string("label"),action(context,"answer",item.id,option.string("id")))}
-            if(actions.open)builder.addAction(0,"選択して回答",open(context,"question",item.id))
-            if(actions.text)builder.addAction(NotificationCompat.Action.Builder(0,"文字で回答",action(context,"answer",item.id,mutable=true)).addRemoteInput(RemoteInput.Builder("text").setLabel("回答を入力").build()).build())
-        } else builder.setSilent(true)
-        return builder.build()
-    }
-    private fun message(context: Context,item: RecordItem): Notification {
-        val data=item.data;val report=item.row.kind=="report"
-        val title=if(report)"[${severityLabel(data.string("severity"))}] ${item.title}"else item.title
-        val body=if(report)data.string("summary").ifBlank {data.string("body_markdown").take(240)}else data.string("body")
-        val builder=base(context,if(report)REPORT_CHANNEL else MESSAGE_CHANNEL,item.row.kind,item.id).setContentTitle(title).setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body)).setSubText(if(report)"レポート · ${data.string("report_date")}"else"ChatGPTからの通知")
-            .setWhen(data.long("created_at")).setShowWhen(true).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_STATUS)
-        if(!report)builder.setGroup(CONTENT_GROUP)
-        return builder.build()
-    }
-    fun fullScreenAllowed(context: Context)=Build.VERSION.SDK_INT<34||context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
-    fun alarmStarting(context: Context)=base(context,ALARM_RING_CHANNEL,"alarm").setContentTitle("アラームを開始しています").setSilent(true).setOngoing(true).build()
-    fun alarm(context: Context,row: LocalRecord,ringing: Boolean=false): Notification {val data=KeyCrypto.json.parseToJsonElement(row.json).jsonObject
-        val builder=base(context,if(ringing)ALARM_RING_CHANNEL else ALARM_NOTICE_CHANNEL,"alarm",row.id).setContentTitle(data.string("label").ifBlank {"ANMM アラーム"})
-            .setContentText("${formatTime(data.timestamp("trigger_at"))} · ${alarmModeLabel(alarmMode(data))} · ${repeatLabel(data.string("repeat_rule"))}")
-            .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_HIGH).setGroup("anmm.alarm.${row.id}")
-            .setSilent(true).setAutoCancel(!ringing).setOngoing(ringing).setOnlyAlertOnce(false)
-        if(ringing) {
-            val open=AlarmActivity.open(context,row.id)
-            builder.setContentIntent(open).addAction(0,"停止",AlarmService.action(context,"stop",row.id)).addAction(0,"5分スヌーズ",AlarmService.action(context,"snooze",row.id))
-            if(fullScreenAllowed(context))builder.setFullScreenIntent(open,true)
-        }
-        return builder.build()
-    }
-    fun showAlarm(context: Context,row: LocalRecord)=post(context,row.recordKey,alarm(context,row))
-    suspend fun execute(app: AnmmApplication,command: JsonObject) {
-        when(command.string("action")) {
-            "refresh"->{refresh(app);if(command.string("kind")=="report")app.repository.dao.get("report:${command.string("id")}")?.let {check(channelEnabled(app,REPORT_CHANNEL)) {"notification_permission_required"};show(app,it)}}
-            "dismiss"->{val row=app.repository.dao.get("notification:${command.string("id")}")?:return;if(app.repository.parsed(row).string("source_device_id")==app.vault.read().deviceId)dismiss(app,row)}
-            "notify"->{val row=app.repository.dao.get("${command.string("kind")}:${command.string("id")}")?:return;check(channelEnabled(app,if(row.kind=="question")QUESTION_CHANNEL else MESSAGE_CHANNEL)) {"notification_permission_required"};show(app,row)}
-            else->error("unsupported_command")
-        }
-    }
-    fun dismiss(app: AnmmApplication,row: LocalRecord) {
-        val data=app.repository.parsed(row);check(data.string("source_device_id")==app.vault.read().deviceId) {"other_device_notification"}
-        if(data.string("package_name")==app.packageName)NotificationManagerCompat.from(app).cancel(row.recordKey,ITEM_ID)
-        else {val listener=NotificationCollector.instance?:error("notification_listener_unavailable");listener.cancelNotification(data.string("source_key"))}
-    }
-    suspend fun refresh(app: AnmmApplication)=mutex.withLock {
-        if(!app.vault.ready())return@withLock
-        val prefs=preferences(app);val manager=NotificationManagerCompat.from(app)
-        val tasks=taskOrder(recordItems(app.repository.dao.list("task"))).filter {!it.complete};val memos=recordItems(app.repository.dao.list("memo"))
-        post(app,SERVICE_ID,overview(app,tasks,memos,app.realtime.value))
-        val displayed=tasks.take(8);reconcile(app,"tasks",displayed.map {it.row.recordKey}.toSet())
-        displayed.forEach {post(app,it.row.recordKey,task(app,it))}
-        val pendingAnswers=app.repository.dao.answers().map {it.id}.toSet()
-        val questions=recordItems(app.repository.dao.list("question")).filter {questionPending(it.data) && (it.data.absent("target_device_id") || it.data.string("target_device_id")==app.vault.read().deviceId)}
-        reconcile(app,"questions",questions.map {it.row.recordKey}.toSet());questions.forEach {post(app,it.row.recordKey,question(app,it,it.id in pendingAnswers))}
-        if(questions.size>1)post(app,"question-summary",base(app,QUESTION_CHANNEL,"question").setContentTitle("${questions.size}件の質問が回答待ち")
-            .setContentText("開いて回答を確認").setGroup(QUESTION_GROUP).setGroupSummary(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setSilent(true).setOngoing(true).build())
-        else manager.cancel("question-summary",ITEM_ID)
-        for(row in app.repository.dao.list("alarm"))AlarmReceiver.schedule(app,row)
-        // Questions/tasks are persistent; reports appear once for each new record.
-        for(row in app.repository.dao.list("report")) {
-            val data=app.repository.parsed(row)
-            if(!data.absent("deleted_at"))manager.cancel(row.recordKey,ITEM_ID)
-            else if(!prefs.getBoolean("seen:${row.recordKey}",false)&&channelEnabled(app,REPORT_CHANNEL))show(app,row)
-        }
-    }
-    private fun reconcile(context: Context,key: String,desired: Set<String>) {
-        val prefs=preferences(context);(prefs.getStringSet(key,emptySet()).orEmpty()-desired).forEach {NotificationManagerCompat.from(context).cancel(it,ITEM_ID)}
-        prefs.edit().putStringSet(key,desired).apply()
-    }
-    fun show(app: AnmmApplication,row: LocalRecord) {
-        val item=RecordItem(row,app.repository.parsed(row))
-        if(!item.alive||(row.kind=="question"&&!questionPending(item.data))) {NotificationManagerCompat.from(app).cancel(row.recordKey,ITEM_ID);return}
-        if(row.kind=="report"&&preferences(app).getBoolean("seen:${row.recordKey}",false))return
-        val notification=if(row.kind=="question")question(app,item)else message(app,item)
-        if(!channelEnabled(app,notification.channelId))return
-        post(app,row.recordKey,notification)
-        if(row.kind=="report")preferences(app).edit().putBoolean("seen:${row.recordKey}",true).apply()
-    }
-    fun clear(context: Context) {preferences(context).edit().clear().apply();NotificationManagerCompat.from(context).cancelAll()}
-}
-class ActionReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context,intent: Intent) {
-        val app=context.applicationContext as AnmmApplication;if(!app.vault.ready())return
-        val pending=goAsync()
-        app.scope.launch {try {
-            val id=intent.getStringExtra("id")?:return@launch
-            when(intent.action) {
-                "complete"->{val row=app.repository.dao.get("task:$id")?:return@launch;val data=app.repository.parsed(row);if(data.absent("deleted_at")&&data.absent("completed_at"))app.repository.edit("task",id,buildJsonObject {put("completed_at",System.currentTimeMillis())})}
-                "memo"->RemoteInput.getResultsFromIntent(intent)?.getCharSequence("text")?.toString()?.takeIf {it.isNotBlank()&&it.length<=16000}?.let {app.repository.edit("memo",fields=buildJsonObject {put("body",it)})}
-                "answer"->{val row=app.repository.dao.get("question:$id")?:return@launch;if(!questionPending(app.repository.parsed(row)))return@launch;val text=RemoteInput.getResultsFromIntent(intent)?.getCharSequence("text")?.toString()?.takeIf {it.isNotBlank()&&it.length<=16000};val option=intent.getStringExtra("option");if(text!=null||option!=null)app.repository.answer(id,listOfNotNull(option),text)}
-                "restore"->Unit
-                else->return@launch
+        val manager = context.getSystemService(NotificationManager::class.java)
+        listOf(
+                Triple(TASK_CHANNEL, "TODO / メモ", NotificationManager.IMPORTANCE_HIGH),
+                Triple(QUESTION_CHANNEL, "回答待ちの質問", NotificationManager.IMPORTANCE_HIGH),
+                Triple(REPORT_CHANNEL, "レポート", NotificationManager.IMPORTANCE_DEFAULT),
+                Triple(MESSAGE_CHANNEL, "ChatGPTからの通知", NotificationManager.IMPORTANCE_DEFAULT),
+                Triple(ALARM_CHANNEL, "アラーム", NotificationManager.IMPORTANCE_HIGH),
+            )
+            .forEach { (id, name, importance) ->
+                manager.createNotificationChannel(
+                    NotificationChannel(id, name, importance).apply {
+                        description =
+                            when (id) {
+                                TASK_CHANNEL -> "常駐のTODOとメモ入力、各TODOの完了操作"
+                                QUESTION_CHANNEL -> "選択肢・文字入力で回答できる質問"
+                                REPORT_CHANNEL -> "詳細を開いて読めるレポート"
+                                ALARM_CHANNEL -> "登録した時刻に鳴るアラーム"
+                                else -> "ChatGPTが端末へ送った通知"
+                            }
+                        setShowBadge(id != TASK_CHANNEL)
+                        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                    }
+                )
             }
-            Notice.refresh(app);SyncWorker.now(app)
-            // Finish after the local save; WorkManager owns network delivery/retries.
-        }catch(error: Exception) {if(error is CancellationException)throw error;app.status.value="操作を保存できませんでした"}finally {pending.finish()}}
+        listOf(ALARM_NOTICE_CHANNEL to "アラーム：通知のみ", ALARM_RING_CHANNEL to "アラーム：鳴動・停止").forEach {
+            (id, name) ->
+            manager.createNotificationChannel(
+                NotificationChannel(
+                        id,
+                        name,
+                        if (id == ALARM_RING_CHANNEL) {
+                            NotificationManager.IMPORTANCE_HIGH
+                        } else {
+                            NotificationManager.IMPORTANCE_DEFAULT
+                        },
+                    )
+                    .apply {
+                        setSound(null, null)
+                        enableVibration(false)
+                        lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                        description = "音と振動は選択したアラーム動作に従います"
+                    }
+            )
+        }
+    }
+
+    fun open(context: Context, kind: String = "task", id: String? = null): PendingIntent {
+        val intent =
+            Intent(context, MainActivity::class.java)
+                .setAction("anmm.open")
+                .setData(Uri.parse("anmm-notice://$kind/${id.orEmpty()}"))
+                .putExtra("destination", kind)
+                .putExtra("record_id", id)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    fun action(
+        context: Context,
+        name: String,
+        id: String,
+        option: String? = null,
+        mutable: Boolean = false,
+    ): PendingIntent {
+        val intent =
+            Intent(context, ActionReceiver::class.java)
+                .setAction(name)
+                .putExtra("id", id)
+                .putExtra("option", option)
+                .setData(
+                    Uri.Builder()
+                        .scheme("anmm-action")
+                        .authority(name)
+                        .appendPath(id)
+                        .appendPath(option.orEmpty())
+                        .build()
+                )
+        return PendingIntent.getBroadcast(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or
+                if (mutable) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    fun allowed(context: Context) =
+        NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < 33 ||
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) == PackageManager.PERMISSION_GRANTED)
+
+    fun channelEnabled(context: Context, channel: String) =
+        allowed(context) &&
+            (context
+                .getSystemService(NotificationManager::class.java)
+                .getNotificationChannel(channel)
+                ?.importance ?: 0) > 0
+
+    fun post(context: Context, id: Int, notification: Notification) {
+        if (!allowed(context)) return
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification)
+        } catch (_: SecurityException) {}
+    }
+
+    private fun post(context: Context, tag: String, notification: Notification) {
+        if (!allowed(context)) return
+        try {
+            NotificationManagerCompat.from(context).notify(tag, ITEM_ID, notification)
+        } catch (_: SecurityException) {}
+    }
+
+    private fun base(context: Context, channel: String, kind: String, id: String? = null) =
+        NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_anmm_notification)
+            .setColor(0xFF236A60.toInt())
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(open(context, kind, id))
+            .setOnlyAlertOnce(true)
+
+    fun connection(context: Context) = overview(context, emptyList(), emptyList(), "接続を準備しています")
+
+    fun overview(
+        context: Context,
+        tasks: List<RecordItem>,
+        memos: List<RecordItem>,
+        realtime: String,
+    ): Notification {
+        val preview =
+            "${if (tasks.isEmpty()) "TODOなし" else "TODO ${tasks.size}件"} / ${if (memos.isEmpty()) "メモなし" else "メモ ${memos.size}件"}"
+        return base(context, TASK_CHANNEL, "task")
+            .setContentTitle("TODO / メモ")
+            .setContentText(preview)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
+            .setSubText(realtime)
+            .setGroup(CONTENT_GROUP)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setDeleteIntent(action(context, "restore", "overview"))
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .addAction(
+                NotificationCompat.Action.Builder(
+                        R.drawable.ic_anmm_notification,
+                        "メモを追加",
+                        action(context, "memo", "new", mutable = true),
+                    )
+                    .addRemoteInput(RemoteInput.Builder("text").setLabel("メモを入力").build())
+                    .build()
+            )
+            .build()
+    }
+
+    fun task(context: Context, item: RecordItem): Notification {
+        val builder =
+            base(context, TASK_CHANNEL, "task", item.id)
+                .setContentTitle("${priorityLabel(item.data.long("priority"))} · ${item.title}")
+                .setContentText(taskDetails(item.data))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(taskDetails(item.data)))
+                .setSubText("TODO")
+                .setWhen(0)
+                .setShowWhen(false)
+                .setSortKey("%019d".format(item.data.timestamp("due_at") ?: Long.MAX_VALUE))
+                .setGroup(CONTENT_GROUP)
+                .setSilent(true)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setDeleteIntent(action(context, "restore", item.id))
+                .addAction(0, "完了にする", action(context, "complete", item.id))
+        taskLinkIntent(item.data.string("url"))?.let { intent ->
+            if (Build.VERSION.SDK_INT >= 29) intent.identifier = "task-link:${item.id}"
+            builder.addAction(
+                0,
+                "リンクを開く",
+                PendingIntent.getActivity(
+                    context,
+                    item.id.hashCode(),
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+        }
+        return builder.build()
+    }
+
+    fun question(context: Context, item: RecordItem, queued: Boolean = false): Notification {
+        val data = item.data
+        val actions = questionActions(data)
+        val builder =
+            base(context, QUESTION_CHANNEL, "question", item.id)
+                .setContentTitle(if (queued) "回答を送信待ち" else "ChatGPTからの質問")
+                .setContentText(data.string("prompt"))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(data.string("prompt")))
+                .setSubText(if (queued) "接続が戻ると自動で送信します" else "回答待ち")
+                .setWhen(data.long("created_at"))
+                .setShowWhen(true)
+                .setGroup(QUESTION_GROUP)
+                .setOngoing(true)
+                .setAutoCancel(false)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setDeleteIntent(action(context, "restore", item.id))
+        data.timestamp("expires_at")?.let {
+            builder.setTimeoutAfter((it - System.currentTimeMillis()).coerceAtLeast(1))
+        }
+        if (!queued) {
+            actions.choices.forEach { option ->
+                builder.addAction(
+                    0,
+                    option.string("label"),
+                    action(context, "answer", item.id, option.string("id")),
+                )
+            }
+            if (actions.open) builder.addAction(0, "選択して回答", open(context, "question", item.id))
+            if (actions.text) {
+                builder.addAction(
+                    NotificationCompat.Action.Builder(
+                            0,
+                            "文字で回答",
+                            action(context, "answer", item.id, mutable = true),
+                        )
+                        .addRemoteInput(RemoteInput.Builder("text").setLabel("回答を入力").build())
+                        .build()
+                )
+            }
+        } else {
+            builder.setSilent(true)
+        }
+        return builder.build()
+    }
+
+    private fun message(context: Context, item: RecordItem): Notification {
+        val data = item.data
+        val report = item.row.kind == "report"
+        val title =
+            if (report) "[${severityLabel(data.string("severity"))}] ${item.title}" else item.title
+        val body =
+            if (report) {
+                data.string("summary").ifBlank { data.string("body_markdown").take(240) }
+            } else {
+                data.string("body")
+            }
+        val builder =
+            base(context, if (report) REPORT_CHANNEL else MESSAGE_CHANNEL, item.row.kind, item.id)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setSubText(if (report) "レポート · ${data.string("report_date")}" else "ChatGPTからの通知")
+                .setWhen(data.long("created_at"))
+                .setShowWhen(true)
+                .setAutoCancel(true)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+        if (!report) builder.setGroup(CONTENT_GROUP)
+        return builder.build()
+    }
+
+    fun fullScreenAllowed(context: Context) =
+        Build.VERSION.SDK_INT < 34 ||
+            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+
+    fun alarmStarting(context: Context) =
+        base(context, ALARM_RING_CHANNEL, "alarm")
+            .setContentTitle("アラームを開始しています")
+            .setSilent(true)
+            .setOngoing(true)
+            .build()
+
+    fun alarm(context: Context, row: LocalRecord, ringing: Boolean = false): Notification {
+        val data = KeyCrypto.json.parseToJsonElement(row.json).jsonObject
+        val builder =
+            base(
+                    context,
+                    if (ringing) ALARM_RING_CHANNEL else ALARM_NOTICE_CHANNEL,
+                    "alarm",
+                    row.id,
+                )
+                .setContentTitle(data.string("label").ifBlank { "ANMM アラーム" })
+                .setContentText(
+                    "${formatTime(data.timestamp("trigger_at"))} · ${alarmModeLabel(alarmMode(data))} · ${repeatLabel(data.string("repeat_rule"))}"
+                )
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setGroup("anmm.alarm.${row.id}")
+                .setSilent(true)
+                .setAutoCancel(!ringing)
+                .setOngoing(ringing)
+                .setOnlyAlertOnce(false)
+        if (ringing) {
+            val open = AlarmActivity.open(context, row.id)
+            builder
+                .setContentIntent(open)
+                .addAction(0, "停止", AlarmService.action(context, "stop", row.id))
+                .addAction(0, "5分スヌーズ", AlarmService.action(context, "snooze", row.id))
+            if (fullScreenAllowed(context)) builder.setFullScreenIntent(open, true)
+        }
+        return builder.build()
+    }
+
+    fun showAlarm(context: Context, row: LocalRecord) =
+        post(context, row.recordKey, alarm(context, row))
+
+    suspend fun execute(app: AnmmApplication, command: JsonObject) {
+        when (command.string("action")) {
+            "refresh" -> {
+                refresh(app)
+                if (command.string("kind") == "report") {
+                    app.repository.dao.get("report:${command.string("id")}")?.let {
+                        check(channelEnabled(app, REPORT_CHANNEL)) {
+                            "notification_permission_required"
+                        }
+                        show(app, it)
+                    }
+                }
+            }
+
+            "dismiss" -> {
+                val row = app.repository.dao.get("notification:${command.string("id")}") ?: return
+                if (
+                    app.repository.parsed(row).string("source_device_id") ==
+                        app.vault.read().deviceId
+                ) {
+                    dismiss(app, row)
+                }
+            }
+
+            "notify" -> {
+                val row =
+                    app.repository.dao.get("${command.string("kind")}:${command.string("id")}")
+                        ?: return
+                check(
+                    channelEnabled(
+                        app,
+                        if (row.kind == "question") QUESTION_CHANNEL else MESSAGE_CHANNEL,
+                    )
+                ) {
+                    "notification_permission_required"
+                }
+                show(app, row)
+            }
+
+            else -> error("unsupported_command")
+        }
+    }
+
+    suspend fun dismiss(app: AnmmApplication, row: LocalRecord) {
+        val data = app.repository.parsed(row)
+        check(data.string("source_device_id") == app.vault.read().deviceId) {
+            "other_device_notification"
+        }
+        if (data.isInternalNotification()) {
+            NotificationManagerCompat.from(app).cancel(row.recordKey, ITEM_ID)
+        } else {
+            val listener =
+                NotificationCollector.instance ?: error("notification_listener_unavailable")
+            listener.cancelNotification(data.string("source_key"))
+        }
+    }
+
+    suspend fun refresh(app: AnmmApplication) = mutex.withLock {
+        if (!app.vault.ready()) return@withLock
+        val prefs = preferences(app).data.first()
+        val manager = NotificationManagerCompat.from(app)
+        val tasks = recordItems(app.repository.dao.tasksForNotice())
+        val memos = recordItems(app.repository.dao.list("memo"))
+        post(app, SERVICE_ID, overview(app, tasks, memos, app.realtime.value))
+        val displayed = tasks.take(8)
+        reconcile(app, "tasks", displayed.map { it.row.recordKey }.toSet())
+        displayed.forEach { post(app, it.row.recordKey, task(app, it)) }
+        val pendingAnswers = app.repository.dao.answers().map { it.id }.toSet()
+        val questions =
+            recordItems(
+                app.repository.dao.questionsForNotice(
+                    app.vault.read().deviceId!!,
+                    System.currentTimeMillis(),
+                )
+            )
+        reconcile(app, "questions", questions.map { it.row.recordKey }.toSet())
+        questions.forEach {
+            post(app, it.row.recordKey, question(app, it, it.id in pendingAnswers))
+        }
+        if (questions.size > 1) {
+            post(
+                app,
+                "question-summary",
+                base(app, QUESTION_CHANNEL, "question")
+                    .setContentTitle("${questions.size}件の質問が回答待ち")
+                    .setContentText("開いて回答を確認")
+                    .setGroup(QUESTION_GROUP)
+                    .setGroupSummary(true)
+                    .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                    .setSilent(true)
+                    .setOngoing(true)
+                    .build(),
+            )
+        } else {
+            manager.cancel("question-summary", ITEM_ID)
+        }
+        for (row in app.repository.dao.list("alarm")) AlarmReceiver.schedule(app, row)
+        // Questions/tasks are persistent; reports appear once for each new record.
+        for (row in app.repository.dao.list("report")) {
+            val data = app.repository.parsed(row)
+            if (!data.absent("deleted_at")) {
+                manager.cancel(row.recordKey, ITEM_ID)
+            } else if (
+                prefs[booleanPreferencesKey("seen:${row.recordKey}")] != true &&
+                    channelEnabled(app, REPORT_CHANNEL)
+            ) {
+                show(app, row)
+            }
+        }
+    }
+
+    private suspend fun reconcile(context: Context, key: String, desired: Set<String>) {
+        val prefs = preferences(context)
+        (prefs.data.first()[stringSetPreferencesKey(key)].orEmpty() - desired).forEach {
+            NotificationManagerCompat.from(context).cancel(it, ITEM_ID)
+        }
+        prefs.edit { it[stringSetPreferencesKey(key)] = desired }
+    }
+
+    suspend fun show(app: AnmmApplication, row: LocalRecord) {
+        val item = RecordItem(row, app.repository.parsed(row))
+        if (!item.alive || (row.kind == "question" && !questionPending(item.data))) {
+            NotificationManagerCompat.from(app).cancel(row.recordKey, ITEM_ID)
+            return
+        }
+        if (
+            row.kind == "report" &&
+                preferences(app).data.first()[booleanPreferencesKey("seen:${row.recordKey}")] ==
+                    true
+        ) {
+            return
+        }
+        val notification = if (row.kind == "question") question(app, item) else message(app, item)
+        if (!channelEnabled(app, notification.channelId)) return
+        post(app, row.recordKey, notification)
+        if (row.kind == "report") {
+            preferences(app).edit { it[booleanPreferencesKey("seen:${row.recordKey}")] = true }
+        }
+    }
+
+    suspend fun clear(context: Context) {
+        preferences(context).edit { it.clear() }
+        NotificationManagerCompat.from(context).cancelAll()
     }
 }

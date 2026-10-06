@@ -1,0 +1,9 @@
+# Spotless/ktlint resolve EditorConfig from the Gradle build root.
+# Repository-wide whitespace rules are inherited from ../../.editorconfig.
+[*.{kt,kts}]
+ktlint_code_style = android_studio
+ktlint_function_naming_ignore_when_annotated_with = Composable
+# Package-level DSL imports are used for Compose, Room, serialization and tests.
+ktlint_standard_no-wildcard-imports = disabled
+# ktfmt wraps code; literal SQL and URLs may remain longer than the normal width.
+max_line_length = off

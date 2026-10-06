@@ -1,0 +1,23 @@
+{
+    "name": "anmm",
+    "private": true,
+    "type": "module",
+    "workspaces": [
+        "server"
+    ],
+    "scripts": {
+        "types:generate": "npm --workspace server run types:generate",
+        "types:check": "npm --workspace server run types:check",
+        "format": "biome format --write .",
+        "format:check": "biome format .",
+        "lint": "biome lint --error-on-warnings .",
+        "lint:fix": "biome check --write .",
+        "check": "biome check --error-on-warnings . && npm --workspace server run check",
+        "generate": "npm --workspace server run generate",
+        "generate:check": "npm --workspace server run generate:check",
+        "typecheck": "npm --workspace server run typecheck"
+    },
+    "devDependencies": {
+        "@biomejs/biome": "2.5.15"
+    }
+}

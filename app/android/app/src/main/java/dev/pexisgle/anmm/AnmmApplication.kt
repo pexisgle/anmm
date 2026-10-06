@@ -1,61 +1,128 @@
 package dev.pexisgle.anmm
 
 import android.app.Application
-import android.content.Intent
-import androidx.core.content.ContextCompat
+import dev.pexisgle.anmm.auth.AuthController
+import dev.pexisgle.anmm.auth.SessionController
+import dev.pexisgle.anmm.crypto.KeyVault
+import dev.pexisgle.anmm.data.LocalDatabase
+import dev.pexisgle.anmm.data.LocalStores
+import dev.pexisgle.anmm.data.Repository
+import dev.pexisgle.anmm.network.Api
+import dev.pexisgle.anmm.sync.*
+import dev.pexisgle.anmm.ui.MainViewModel
+import dev.pexisgle.anmm.validation.ContractValidation
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import org.koin.android.ext.android.get
+import org.koin.android.ext.android.inject
+import org.koin.android.ext.koin.androidContext
+import org.koin.androidx.workmanager.dsl.worker
+import org.koin.androidx.workmanager.koin.workManagerFactory
+import org.koin.core.context.startKoin
+import org.koin.core.module.dsl.viewModelOf
+import org.koin.dsl.module
+import org.koin.dsl.onClose
 
 class AnmmApplication : Application() {
-    lateinit var vault: KeyVault; lateinit var repository: Repository; lateinit var api: Api; lateinit var sync: SyncController
+    val stores: LocalStores
+        get() = get()
+
+    val vault: KeyVault
+        get() = get()
+
+    val repository: Repository
+        get() = get()
+
+    val api: Api
+        get() = get()
+
+    val sync: SyncController
+        get() = get()
+
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    val status = MutableStateFlow("準備中")
-    val session = MutableStateFlow(false)
-    val realtime = MutableStateFlow("同期待ち")
-    val queue by lazy { QueuedMcpController(this) }
+    val state: AppState
+        get() = get()
+
+    val scheduler: SyncScheduler
+        get() = get()
+
+    val status
+        get() = state.status
+
+    val session
+        get() = state.session
+
+    val realtime
+        get() = state.realtime
+
+    val auth: AuthController by inject()
+    val sessions: SessionController by inject()
+
     override fun onCreate() {
-        super.onCreate(); vault = KeyVault(this); repository = Repository(LocalDatabase.open(this), vault); api = Api(vault); sync = SyncController(this)
-        session.value = runCatching { vault.ready() }.getOrDefault(false)
+        super.onCreate()
+        ContractValidation.loadSchemas = {
+            assets.open("schemas.json").bufferedReader().use { it.readText() }
+        }
+        startKoin {
+            androidContext(this@AnmmApplication)
+            workManagerFactory()
+            modules(
+                module {
+                    single { this@AnmmApplication }
+                    single { LocalStores(androidContext(), scope) }
+                    single { KeyVault(get<LocalStores>().credentials) }
+                    single { LocalDatabase.open(androidContext(), vault = get()) }
+                        .onClose { it?.close() }
+                    single { Repository(get(), get()) }
+                    single { Api(get()) }.onClose { it?.close() }
+                    single { AppState() }
+                    single { DeviceEffects(get()) }
+                    single {
+                        PushRegistrationController(androidContext(), get(), get(), get(), get())
+                    }
+                    single { SyncScheduler(androidContext(), get(), get()) }
+                    single { SyncController(get(), get(), get(), get(), get()) }
+                    worker { params ->
+                        SyncWorker(
+                            androidContext(),
+                            params.get(),
+                            get(),
+                            get(),
+                            get(),
+                            get(),
+                            get(),
+                        )
+                    }
+                    single { AuthController(get()) }
+                    single { SessionController(get()) }
+                    viewModelOf(::MainViewModel)
+                }
+            )
+        }
         Notice.channels(this)
-        if (session.value) { SyncWorker.schedule(this); scope.launch { sync.run() } }
-        status.value = if (session.value) "同期待ち" else "Googleでログインしてください"
-    }
-    fun startConnection() {
-        if (vault.ready()) ContextCompat.startForegroundService(this, Intent(this, ConnectionService::class.java))
-    }
-    suspend fun logout() {
-        // Keep credentials until the server has confirmed revocation. Offline logout
-        // cannot silently leave a valid device token behind.
-        sync.exclusive {
-            endSession()
-        }
-    }
-    suspend fun changeServer(value: String) {
-        val next=serverUrl(value) ?: error("invalid_server_url")
-        sync.exclusive {
-            if(next==api.origin)return@exclusive
-            endSession()
-            // Switch only after revocation and local cleanup. Old credentials are
-            // never attached to requests to the newly selected server.
-            vault.update {it.copy(serverOrigin=next,ownerId=null,masterKey=null,signingPrivate=null,signingPublic=null,keyOwner=null,keyOrigin=null,expectedKeyId=null)}
-            status.value="ログインしてください"
-        }
-    }
-    private suspend fun endSession() {
-        if(vault.read().deviceToken!=null) {
-            try { if(vault.ready())api.request("/api/v1/logout", kotlinx.serialization.json.JsonObject(emptyMap())) else api.request("/api/v1/enrollment/cancel",kotlinx.serialization.json.JsonObject(emptyMap()),pending=true) }
-            catch(error: Exception) {
-                if(error is CancellationException)throw error
-                if(error !is ApiError || (error.status!=401 && !(error.status==410&&!vault.read().active))) throw IllegalStateException("logout_failed",error)
+        scope.launch {
+            session.value = vault.ready()
+            status.value = if (session.value) "同期待ち" else "Googleでログインしてください"
+            if (session.value) {
+                scheduler.schedule()
+                PushService.register(this@AnmmApplication)
             }
         }
-        val alarms=repository.dao.list("alarm")
-        vault.update { it.copy(active=false,deviceToken=null,deviceId=null,credentialOrigin=null,pendingVerifier=null,pendingOrigin=null,pendingAt=0,enrollmentId=null,enrollmentExpires=0,pairingSecret=null) }
-        session.value=false
-        stopService(Intent(this, ConnectionService::class.java)); SyncWorker.cancel(this)
-        stopService(Intent(this, AlarmService::class.java))
-        for(row in alarms) AlarmReceiver.cancel(this,row.id)
-        Notice.clear(this); repository.clear();queue.clear()
-        status.value="ログアウトしました（暗号鍵は保持）"; realtime.value="未接続"
+        scope.launch {
+            combine(
+                    repository.db.invalidationTracker.createFlow("records", "answers"),
+                    realtime,
+                    session,
+                ) { _, _, _ ->
+                    Unit
+                }
+                .collect {
+                    try {
+                        Notice.refresh(this@AnmmApplication)
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                    }
+                }
+        }
     }
 }
