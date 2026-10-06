@@ -44,7 +44,6 @@ export const responseSchemas = {
         request_id: s,
         client_name: s,
         redirect_origin: s,
-        scopes: v.array(s),
         challenge: s,
         expires_at: n,
     }),

@@ -138,7 +138,6 @@ export const patch = <T extends v.ObjectEntries>(values: T) =>
     );
 export const limit = def(int(1, 200), 50);
 export const idInput = { id: uuid };
-export const scope = enumeration(['anmm:read', 'anmm:write', 'fcm:send']);
 export const uniqueItems = v.checkItems<string[]>(
     (item, index, array) => array.indexOf(item) === index,
 );

@@ -12,7 +12,6 @@ const storeFor = (d: Awaited<ReturnType<typeof activeDevice>>) =>
         ownerId: d.owner_id,
         deviceId: d.device_id,
         keyId: d.identity.keyId,
-        scopes: ['anmm:read', 'anmm:write'],
     });
 const mutation = (keyId: string, kind: Mutation['kind'] = 'task'): Mutation => ({
     kind,

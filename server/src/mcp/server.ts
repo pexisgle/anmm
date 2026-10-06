@@ -3,7 +3,7 @@ import { toStandardJsonSchema } from '@valibot/to-json-schema';
 import * as v from 'valibot';
 import { authenticateMcp } from '../auth/device';
 import { accounts, db, eq } from '../data/db';
-import { type AuthContext, type Env, HttpError, origin } from '../platform/types';
+import { type AuthContext, type Env, HttpError } from '../platform/types';
 import { jsonSchemaOptions, kinds, tools, schemas as validationSchemas } from '../schemas';
 import { ServerMcpExecutor } from './executor';
 import { Operations } from './operations';
@@ -62,23 +62,19 @@ export function buildServer(
         { description: 'Latest 50 completed operations', mimeType: 'application/json' },
         async (uri) => {
             try {
-                if (!auth.scopes.includes('anmm:read'))
-                    throw new HttpError(403, 'insufficient_scope');
                 if (epoch === undefined) throw new HttpError(401, 'connection_revoked');
                 if (!(await env.TOOL_RATE_LIMITER.limit({ key: auth.ownerId })).success)
                     throw new HttpError(429, 'rate_limited');
                 await authenticateMcp(env, {
-                    v: 1,
+                    v: 2,
                     ownerId: auth.ownerId,
                     epoch,
-                    scopes: auth.scopes,
                 });
                 const value = await new Operations(env, auth).list(50);
                 await authenticateMcp(env, {
-                    v: 1,
+                    v: 2,
                     ownerId: auth.ownerId,
                     epoch,
-                    scopes: auth.scopes,
                 });
                 return {
                     contents: [
@@ -101,12 +97,10 @@ export function buildServer(
         name,
         description,
         write,
-        scope,
         retryable: retryableWrite,
         schema: schemaName,
     } of tools) {
-        const required = name === 'notifications.send' ? [scope, 'fcm:send'] : [scope];
-        const securitySchemes = [{ type: 'oauth2', scopes: required }];
+        const securitySchemes = [{ type: 'oauth2', scopes: ['mcp'] }];
         const standard = toStandardJsonSchema(validationSchemas[schemaName]);
         const schema: typeof standard = {
             '~standard': {
@@ -138,22 +132,6 @@ export function buildServer(
                 _meta: { securitySchemes },
             },
             async (raw: unknown) => {
-                if (required.some((s) => !auth.scopes.includes(s)))
-                    return {
-                        isError: true,
-                        content: [
-                            { type: 'text' as const, text: 'Additional authorization required.' },
-                        ],
-                        _meta: {
-                            'mcp/www_authenticate': [
-                                'Bearer resource_metadata="' +
-                                    origin(env) +
-                                    '/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", scope="' +
-                                    required.join(' ') +
-                                    '"',
-                            ],
-                        },
-                    };
                 try {
                     if (!(await env.TOOL_RATE_LIMITER.limit({ key: auth.ownerId })).success)
                         throw new HttpError(429, 'rate_limited');
@@ -169,10 +147,9 @@ export function buildServer(
                         )?.mcp_epoch;
                     if (grantEpoch === undefined) throw new HttpError(401, 'connection_revoked');
                     await authenticateMcp(env, {
-                        v: 1,
+                        v: 2,
                         ownerId: auth.ownerId,
                         epoch: grantEpoch,
-                        scopes: auth.scopes,
                     });
                     const operations = new Operations(env, auth);
                     let result: RelayResult;
@@ -199,10 +176,9 @@ export function buildServer(
                         };
                     }
                     await authenticateMcp(env, {
-                        v: 1,
+                        v: 2,
                         ownerId: auth.ownerId,
                         epoch: grantEpoch,
-                        scopes: auth.scopes,
                     });
                     return {
                         isError: result.isError,

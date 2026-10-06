@@ -2,6 +2,7 @@ package dev.pexisgle.anmm.ui
 
 import android.Manifest
 import android.app.AlarmManager
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -18,6 +19,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -31,6 +34,7 @@ import dev.pexisgle.anmm.data.LocalStores
 import dev.pexisgle.anmm.data.PendingMutation
 import dev.pexisgle.anmm.data.string
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 
 @Composable
@@ -45,6 +49,8 @@ internal fun SettingsPanel(
     recoveryControls: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     val listener =
         remember(revision) {
             NotificationManagerCompat.getEnabledListenerPackages(context)
@@ -107,8 +113,29 @@ internal fun SettingsPanel(
         }
         SectionCard(
             "ChatGPTとの接続",
-            "接続を承認すると、サーバーが暗号化済みデータを復号して読み書きします。端末がオフラインでも保存でき、通知やアラームは次回同期後に反映されます。",
-        ) {}
+            "接続を許可すると、ChatGPTからANMMの全機能を利用できます。通知やアラームなどの端末操作は次回同期後に反映されます。",
+        ) {
+            Text(
+                "ChatGPTに以下のMCP URLをOAuth認証で追加し、ANMMで「許可する」を押してください。本人確認が必要な場合だけGoogleログインが表示されます。"
+            )
+            Text("$origin/mcp", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        clipboard.setClipEntry(
+                            ClipEntry(ClipData.newPlainText("MCP URL", "$origin/mcp"))
+                        )
+                        model.showMessage("MCP URLをコピーしました")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("MCP URLをコピー")
+            }
+            TextButton(enabled = !busy, onClick = { confirm = "revoke" }) {
+                Text("ChatGPTとの接続をすべて解除")
+            }
+        }
         SectionCard("暗号鍵と接続", "暗号鍵はこの端末に保護して保存されています。再インストールする前に、復旧用鍵ファイルを保管してください。") {
             OutlinedButton(onClick = { recovery = !recovery }, modifier = Modifier.fillMaxWidth()) {
                 Text(if (recovery) "鍵ファイルの操作を閉じる" else "復旧用鍵ファイルを保存・取り込む")
@@ -117,7 +144,6 @@ internal fun SettingsPanel(
             OutlinedButton(onClick = { onScan() }, modifier = Modifier.fillMaxWidth()) {
                 Text("別の端末を追加")
             }
-            TextButton(onClick = { confirm = "revoke" }) { Text("すべてのMCP接続を解除") }
         }
         SectionCard("通知", "常駐通知からメモを入力し、各TODOの通知から完了できます。質問・レポート・アラームはそれぞれの通知から開けます。") {
             PermissionRow("他アプリの通知を読み取る", listener) {
@@ -256,7 +282,7 @@ internal fun SettingsPanel(
     if (confirm.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { confirm = "" },
-            title = { Text(if (confirm == "logout") "ログアウトしますか？" else "MCP接続を解除しますか？") },
+            title = { Text(if (confirm == "logout") "ログアウトしますか？" else "ChatGPTとの接続を解除しますか？") },
             text = {
                 Text(
                     if (confirm == "logout") {

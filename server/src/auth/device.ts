@@ -94,7 +94,6 @@ export async function authenticateDevice(env: Env, token: string): Promise<AuthC
         ownerId: row.owner_id,
         deviceId: row.id,
         keyId: row.key_id,
-        scopes: ['anmm:read', 'anmm:write'],
     };
 }
 export async function authenticateMcp(env: Env, props: McpIdentity): Promise<AuthContext> {
@@ -102,7 +101,7 @@ export async function authenticateMcp(env: Env, props: McpIdentity): Promise<Aut
     if (!valid.success) throw new HttpError(401, 'unauthorized');
     const value = await account(env, props.ownerId);
     if (!value || value.mcp_epoch !== props.epoch) throw new HttpError(401, 'connection_revoked');
-    return { ownerId: props.ownerId, keyId: value.key_id, scopes: props.scopes };
+    return { ownerId: props.ownerId, keyId: value.key_id };
 }
 export async function enroll(env: Env, body: ContractTypes['enroll']) {
     const { row, data } = await loadFlow<{ challenge: string }>(env, body.ticket, 'enroll');

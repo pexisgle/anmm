@@ -239,7 +239,7 @@ export const connectionRoutes = new Hono<HttpEnv>()
             responses: {
                 200: {
                     description: 'Success',
-                    content: { 'application/json': { schema: resolver(schemas.Cancelled) } },
+                    content: { 'application/json': { schema: resolver(schemas.Continue) } },
                 },
                 default: errorResponse,
             },

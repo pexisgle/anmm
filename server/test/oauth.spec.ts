@@ -1,6 +1,6 @@
 import { createExecutionContext, env, SELF, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
-import { authenticateToken } from '../src/auth/provider';
+import { authenticateToken, getAuthorizationServer } from '../src/auth/provider';
 import * as database from '../src/data/db';
 import worker from '../src/index';
 import { connectionMessage } from '../src/security/content';
@@ -9,32 +9,21 @@ import { activeDevice, api, base, bindings, headers } from './helpers';
 import { call, oauthFixture, rpc } from './oauth-fixture';
 
 describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
-    it('rejects consent with no application permission before starting Google login', async () => {
+    it('skips Google and browser consent for a verified browser but still requires Android approval', async () => {
         const f = await oauthFixture();
         const pending = await f.pending('mcp');
         const response = await SELF.fetch(`${base}/authorize?${pending.query}`, {
+            headers: { cookie: f.browser },
             redirect: 'manual',
         });
         expect(response.status).toBe(200);
         const html = await response.text();
-        expect(html).toContain('通知・TODO・メモなどを読み取る');
-        const handle = html.match(/name="handle" value="([^"]+)"/)![1];
-        const rejected = await SELF.fetch(`${base}/authorize`, {
-            method: 'POST',
-            headers: {
-                cookie: response.headers
-                    .getSetCookie()
-                    .map((c) => c.split(';')[0])
-                    .join('; '),
-                'content-type': 'application/x-www-form-urlencoded',
-            },
-            body: new URLSearchParams({ handle, decision: 'approve', scope: 'mcp' }).toString(),
-            redirect: 'manual',
-        });
-        expect(rejected.status).toBe(302);
-        const redirect = new URL(rejected.headers.get('location')!);
-        expect(redirect.origin).toBe('https://client.example');
-        expect(redirect.searchParams.get('error')).toBe('invalid_scope');
+        expect(html).toContain('/app/connect?request=');
+        expect(html).not.toContain('<form');
+        const id = html.match(/request=([A-Za-z0-9_-]{43})/)![1];
+        const details = await (await api(`connections/${id}`, f.device.device_token)).json<any>();
+        expect(details).not.toHaveProperty('scopes');
+        expect((await SELF.fetch(`${base}/authorize`, { method: 'POST' })).status).toBe(404);
     });
     it('advertises canonical issuer, DCR, CIMD and protected resource', async () => {
         const metadata = await (
@@ -46,6 +35,7 @@ describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
             token_endpoint: `${base}/oauth/token`,
             registration_endpoint: `${base}/oauth/register`,
             client_id_metadata_document_supported: true,
+            scopes_supported: ['mcp'],
         });
         const resource = await (
             await SELF.fetch(`${base}/.well-known/oauth-protected-resource/mcp`)
@@ -101,7 +91,7 @@ describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
             } else expect(r.status).toBe(400);
         }
     });
-    it('rejects wrong PKCE and code replay; enforces narrowed scopes', async () => {
+    it('rejects wrong PKCE and code replay; refresh retains full connection access', async () => {
         const f = await oauthFixture(),
             c = await f.code();
         expect(
@@ -128,22 +118,146 @@ describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
         expect((await rpc(replay.access_token, 'tools/list')).response.status).toBe(401);
         const t = await f.tokens();
         expect((await rpc(t.access_token, 'tools/list')).response.status).toBe(200);
-        const reduced = await f.exchange({
+        const refreshed = await f.exchange({
             grant_type: 'refresh_token',
             refresh_token: t.refresh_token,
-            scope: 'mcp anmm:read',
+            scope: 'mcp',
         });
-        expect(reduced.status).toBe(200);
-        const value = await reduced.json<any>();
-        expect((await call(value.access_token, 'tasks.create', { title: 'denied' })).isError).toBe(
-            true,
+        expect(refreshed.status).toBe(200);
+        const value = await refreshed.json<any>();
+        expect(value.scope).toBe('mcp');
+        expect((await call(value.access_token, 'tasks.create', { title: 'allowed' })).isError).toBe(
+            false,
         );
         expect((await rpc(value.access_token, 'resources/list')).response.status).toBe(200);
         expect(value.expires_in).toBe(3600);
     });
-    it('omits refresh credentials without offline consent', async () => {
-        const t = await (await oauthFixture()).tokens('mcp anmm:read');
-        expect(t.refresh_token).toBeUndefined();
+    it('issues refresh credentials with the single connection permission', async () => {
+        const t = await (await oauthFixture()).tokens();
+        expect(t.refresh_token).toBeTypeOf('string');
+    });
+    it('rejects obsolete feature scopes instead of granting partial access', async () => {
+        const f = await oauthFixture(),
+            t = await f.pending();
+        for (const scope of [
+            'mcp anmm:read',
+            'mcp anmm:write',
+            'mcp fcm:send',
+            'mcp offline_access',
+        ]) {
+            const query = new URLSearchParams(t.query);
+            query.set('scope', scope);
+            const response = await SELF.fetch(`${base}/authorize?${query}`, {
+                headers: { cookie: f.browser },
+                redirect: 'manual',
+            });
+            expect(response.status).toBe(302);
+            expect(new URL(response.headers.get('location')!).searchParams.get('error')).toBe(
+                'invalid_scope',
+            );
+        }
+        const tokens = await f.tokens();
+        const rejected = await f.exchange({
+            grant_type: 'refresh_token',
+            refresh_token: tokens.refresh_token,
+            scope: 'anmm:read',
+        });
+        expect(rejected.status).toBe(400);
+        expect((await rejected.json<any>()).error).toBe('invalid_scope');
+    });
+    it('rejects old grant props even with a matching owner and decryption key', async () => {
+        const f = await oauthFixture(),
+            t = await f.pending();
+        const oauth = getAuthorizationServer(bindings).getOAuthApi(bindings);
+        const request = await oauth.parseAuthRequest(new Request(`${base}/authorize?${t.query}`));
+        const completed = await oauth.completeAuthorization({
+            request,
+            userId: f.device.owner_id,
+            metadata: {},
+            scope: ['mcp'],
+            props: {
+                v: 2,
+                ownerId: f.device.owner_id,
+                epoch: 0,
+                scopes: ['anmm:read'],
+                keyId: f.device.identity.keyId,
+                masterKey: f.device.identity.masterKey,
+            },
+        });
+        const response = await f.exchange({
+            grant_type: 'authorization_code',
+            code: new URL(completed.redirectTo).searchParams.get('code')!,
+            code_verifier: t.verifier,
+            redirect_uri: request.redirectUri,
+        });
+        expect(response.status).toBe(400);
+        expect((await response.json<any>()).error).toBe('invalid_grant');
+    });
+    it('consumes Android approval once even for concurrent decisions', async () => {
+        const f = await oauthFixture(),
+            t = await f.pending();
+        expect(
+            (await bindings.OAUTH_KV.list({ prefix: `grant:${f.device.owner_id}:` })).keys,
+        ).toEqual([]);
+        const body = {
+            signature: await f.device.identity.sign(
+                connectionMessage(
+                    base,
+                    f.device.owner_id,
+                    t.id,
+                    t.details.challenge,
+                    f.device.identity.keyId,
+                ),
+            ),
+            master_key: f.device.identity.masterKey,
+            key_id: f.device.identity.keyId,
+        };
+        const decisions = await Promise.all([
+            api(`connections/${t.id}/approve`, f.device.device_token, body),
+            api(`connections/${t.id}/cancel`, f.device.device_token, {}),
+        ]);
+        expect(decisions.map((r) => r.status).sort()).toEqual([200, 410]);
+        expect((await api(`connections/${t.id}/approve`, f.device.device_token, body)).status).toBe(
+            410,
+        );
+    });
+    it('rejects expired connection requests and resume tickets', async () => {
+        const f = await oauthFixture(),
+            t = await f.pending(),
+            ready = await f.pending();
+        const approval = await api(`connections/${ready.id}/approve`, f.device.device_token, {
+            signature: await f.device.identity.sign(
+                connectionMessage(
+                    base,
+                    f.device.owner_id,
+                    ready.id,
+                    ready.details.challenge,
+                    f.device.identity.keyId,
+                ),
+            ),
+            master_key: f.device.identity.masterKey,
+            key_id: f.device.identity.keyId,
+        });
+        expect(approval.status).toBe(200);
+        const resume = (await approval.json<any>()).continue_url;
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            vi.setSystemTime(Date.now() + 6 * 60000);
+            expect((await api(`connections/${t.id}`, f.device.device_token)).status).toBe(410);
+            expect(
+                (await api(`connections/${t.id}/cancel`, f.device.device_token, {})).status,
+            ).toBe(410);
+            expect(
+                (
+                    await SELF.fetch(resume, {
+                        headers: { cookie: f.browser },
+                        redirect: 'manual',
+                    })
+                ).status,
+            ).toBe(401);
+        } finally {
+            vi.useRealTimers();
+        }
     });
     it('requires raw access credentials; keeps content and master keys out of D1/KV', async () => {
         const f = await oauthFixture(),
@@ -242,7 +356,8 @@ describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
         expect(unauthorized.status).toBe(401);
         expect(unauthorized.headers.get('www-authenticate')).toContain('resource_metadata=');
     });
-    it('supports CIMD consent with escaped display fields and browser-bound denial', async () => {
+    it('supports CIMD with escaped display fields and browser-bound Android denial', async () => {
+        const f = await oauthFixture();
         const client = 'https://client.example/oauth-metadata.json';
         const original = globalThis.fetch;
         const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
@@ -264,42 +379,61 @@ describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
                 client_id: client,
                 redirect_uri: 'https://client.example/callback',
                 response_type: 'code',
-                scope: 'mcp anmm:read',
+                scope: 'mcp',
                 resource: `${base}/mcp`,
                 state: random(),
                 code_challenge: await hash(random()),
                 code_challenge_method: 'S256',
             });
-            const consent = await SELF.fetch(`${base}/authorize?${q}`, { redirect: 'manual' });
-            expect(consent.status).toBe(200);
-            const html = await consent.text();
+            const pending = await SELF.fetch(`${base}/authorize?${q}`, {
+                headers: { cookie: f.browser },
+                redirect: 'manual',
+            });
+            expect(pending.status).toBe(200);
+            const html = await pending.text();
             expect(html).toContain('&lt;script&gt;untrusted&lt;/script&gt;');
             expect(html).not.toContain('<script>untrusted</script>');
-            const handle = html.match(/name="handle" value="([^"]+)"/)![1];
-            const form = new URLSearchParams({ handle, decision: 'deny' });
-            const rejected = await SELF.fetch(`${base}/authorize`, {
-                method: 'POST',
-                headers: { 'content-type': 'application/x-www-form-urlencoded' },
-                body: form.toString(),
+            const id = html.match(/request=([A-Za-z0-9_-]{43})/)![1];
+            const denied = await api(`connections/${id}/cancel`, f.device.device_token, {});
+            expect(denied.status).toBe(200);
+            const resume = (await denied.json<any>()).continue_url;
+            expect((await SELF.fetch(resume, { redirect: 'manual' })).status).toBe(401);
+            const other = await oauthFixture();
+            expect(
+                (
+                    await SELF.fetch(resume, {
+                        headers: { cookie: other.browser },
+                        redirect: 'manual',
+                    })
+                ).status,
+            ).toBe(401);
+            const completed = await SELF.fetch(resume, {
+                headers: { cookie: f.browser },
                 redirect: 'manual',
             });
-            expect(rejected.status).toBe(400);
-            const denied = await SELF.fetch(`${base}/authorize`, {
-                method: 'POST',
-                headers: {
-                    'content-type': 'application/x-www-form-urlencoded',
-                    cookie: consent.headers
-                        .getSetCookie()
-                        .map((c) => c.split(';')[0])
-                        .join('; '),
-                },
-                body: form.toString(),
-                redirect: 'manual',
-            });
-            expect(denied.status).toBe(302);
-            expect(new URL(denied.headers.get('location')!).searchParams.get('error')).toBe(
-                'access_denied',
-            );
+            expect(completed.status).toBe(302);
+            const target = new URL(completed.headers.get('location')!);
+            expect(target.origin).toBe('https://client.example');
+            expect(target.searchParams.get('error')).toBe('access_denied');
+            expect(target.searchParams.has('code')).toBe(false);
+            expect(target.searchParams.get('state')).toBe(q.get('state'));
+            expect(
+                (
+                    await SELF.fetch(resume, {
+                        headers: { cookie: f.browser },
+                        redirect: 'manual',
+                    })
+                ).status,
+            ).toBe(401);
+            expect(
+                (
+                    await api(`connections/${id}/approve`, f.device.device_token, {
+                        signature: random(64),
+                        master_key: f.device.identity.masterKey,
+                        key_id: f.device.identity.keyId,
+                    })
+                ).status,
+            ).toBe(410);
         } finally {
             spy.mockRestore();
         }

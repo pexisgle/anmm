@@ -25,7 +25,6 @@ const storeFor = (d: Awaited<ReturnType<typeof activeDevice>>) =>
         ownerId: d.owner_id,
         deviceId: d.device_id,
         keyId: d.identity.keyId,
-        scopes: ['anmm:read', 'anmm:write'],
     });
 describe('opaque v1 sync and commands', () => {
     it('defers commands created after the last page was read until their records can be synced', async () => {

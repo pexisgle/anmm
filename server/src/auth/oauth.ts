@@ -1,6 +1,6 @@
 import { accounts, and, connections, db, devices, eq, exists, gt, sql } from '../data/db';
 import { closeOwnerSubscriptions } from '../mcp/events-client';
-import { type AuthContext, type Env, HttpError, origin } from '../platform/types';
+import { type AuthContext, type Env, HttpError, type McpProps, origin } from '../platform/types';
 import type { ContractTypes } from '../schemas/types';
 import { connectionMessage } from '../security/content';
 import { hash, random, unb64 } from '../security/crypto';
@@ -8,6 +8,16 @@ import type { AuthRequest } from './authorization';
 import { account, proof, saveFlow } from './device';
 
 type Connection = typeof connections.$inferSelect;
+export type ConnectionResume = {
+    browserHash: string;
+    oauth: AuthRequest;
+} & ({ decision: 'allow'; props: McpProps } | { decision: 'deny' });
+
+async function continueConnection(env: Env, owner: string, data: ConnectionResume) {
+    const ticket = random();
+    await saveFlow(env, ticket, 'resume', data, Date.now() + 60000, owner);
+    return { continue_url: `${origin(env)}/oauth/resume?ticket=${ticket}` };
+}
 async function connection(env: Env, id: string, owner: string): Promise<Connection> {
     const row = await db(env)
         .select()
@@ -22,6 +32,9 @@ async function connection(env: Env, id: string, owner: string): Promise<Connecti
         )
         .get();
     if (!row) throw new HttpError(410, 'connection_expired_or_used');
+    const oauth = JSON.parse(row.oauth_request) as AuthRequest;
+    if (oauth.scope.length !== 1 || oauth.scope[0] !== 'mcp')
+        throw new HttpError(410, 'reconnection_required');
     return row;
 }
 export async function connectionDetails(env: Env, auth: AuthContext, id: string) {
@@ -33,13 +46,12 @@ export async function connectionDetails(env: Env, auth: AuthContext, id: string)
         request_id: id,
         client_name: client.clientName,
         redirect_origin: new URL(oauth.redirectUri).origin,
-        scopes: oauth.scope,
         challenge: row.challenge,
         expires_at: row.expires,
     };
 }
 export async function cancelConnection(env: Env, auth: AuthContext, id: string) {
-    await connection(env, id, auth.ownerId);
+    const row = await connection(env, id, auth.ownerId);
     const result = await db(env)
         .update(connections)
         .set({ state: 'cancelled' })
@@ -53,7 +65,11 @@ export async function cancelConnection(env: Env, auth: AuthContext, id: string) 
         )
         .run();
     if (result.meta.changes !== 1) throw new HttpError(410, 'connection_expired_or_used');
-    return { cancelled: true };
+    return continueConnection(env, auth.ownerId, {
+        decision: 'deny',
+        oauth: JSON.parse(row.oauth_request) as AuthRequest,
+        browserHash: row.browser_hash,
+    });
 }
 export async function approve(
     env: Env,
@@ -101,23 +117,18 @@ export async function approve(
     if (updated.meta.changes !== 1) throw new HttpError(410, 'connection_expired_or_used');
     const oauth = JSON.parse(row.oauth_request) as AuthRequest;
     const props = {
-        v: 2 as const,
+        v: 3 as const,
         ownerId: auth.ownerId,
         epoch: value.mcp_epoch,
-        scopes: oauth.scope.filter((s) => s !== 'offline_access' && s !== 'mcp'),
         keyId: body.key_id,
         masterKey: body.master_key,
     };
-    const ticket = random();
-    await saveFlow(
-        env,
-        ticket,
-        'resume',
-        { props, oauth, browserHash: row.browser_hash },
-        Date.now() + 60000,
-        auth.ownerId,
-    );
-    return { continue_url: `${origin(env)}/oauth/resume?ticket=${ticket}` };
+    return continueConnection(env, auth.ownerId, {
+        decision: 'allow',
+        props,
+        oauth,
+        browserHash: row.browser_hash,
+    });
 }
 export async function revokeConnections(env: Env, auth: AuthContext) {
     await db(env)

@@ -25,7 +25,7 @@ export async function oauthFixture() {
     });
     expect(registration.status).toBe(201);
     const client = (await registration.json<any>()).client_id;
-    async function pending(scope = 'mcp anmm:read anmm:write fcm:send offline_access') {
+    async function pending(scope = 'mcp') {
         const verifier = random();
         const query = new URLSearchParams({
             client_id: client,

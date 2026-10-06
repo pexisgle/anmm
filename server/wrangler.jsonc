@@ -36,10 +36,6 @@
         {
             "binding": "OAUTH_KV",
             "id": "90ca0c28a3164248aea8fac7e43257f2"
-        },
-        {
-            "binding": "DOWNLOADS",
-            "id": "aa2d9ca654fe48bd9e50fca6266b9702"
         }
     ],
     "durable_objects": {

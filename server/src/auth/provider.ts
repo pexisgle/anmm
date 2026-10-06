@@ -1,6 +1,6 @@
 import { OAuthAuthorizationServer, OAuthError } from '@cloudflare/workers-oauth-provider';
 import * as v from 'valibot';
-import { type Env, HttpError, type McpProps, origin, SCOPES } from '../platform/types';
+import { type Env, HttpError, type McpProps, origin } from '../platform/types';
 import { schemas } from '../schemas';
 import { hash, unb64 } from '../security/crypto';
 import { authenticateMcp } from './device';
@@ -8,10 +8,9 @@ import { authenticateMcp } from './device';
 export async function authenticateMcpKey(env: Env, props: McpProps) {
     if (!v.safeParse(schemas.mcpProps, props).success) throw new HttpError(401, 'invalid_grant');
     const auth = await authenticateMcp(env, {
-        v: 1,
+        v: 2,
         ownerId: props.ownerId,
         epoch: props.epoch,
-        scopes: props.scopes,
     });
     if (auth.keyId !== props.keyId || (await hash(unb64(props.masterKey))) !== auth.keyId)
         throw new HttpError(401, 'invalid_grant');
@@ -25,7 +24,7 @@ export function getAuthorizationServer(env: Env) {
     return new OAuthAuthorizationServer<Env>({
         issuer,
         resources: [`${issuer}/mcp`],
-        scopesSupported: ['mcp', ...SCOPES, 'fcm:send', 'offline_access'],
+        scopesSupported: ['mcp'],
         clientIdMetadataDocumentEnabled: true,
         clientRegistrationEndpoint: '/oauth/register',
         clientRegistrationTTL: 30 * 86400,
@@ -44,7 +43,16 @@ export function getAuthorizationServer(env: Env) {
         },
         // KV revocation is eventually consistent; D1 epoch is authoritative.
         // https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/advanced-configuration.md
-        tokenExchangeCallback: async ({ env: bindings, props, scope, grantType }) => {
+        tokenExchangeCallback: async ({ env: bindings, props, scope, requestedScope }) => {
+            if (
+                scope.length !== 1 ||
+                scope[0] !== 'mcp' ||
+                requestedScope.length !== 1 ||
+                requestedScope[0] !== 'mcp'
+            )
+                throw new OAuthError('invalid_scope', {
+                    description: 'Connection permission is required',
+                });
             try {
                 await authenticateMcpKey(bindings, props);
             } catch (error) {
@@ -56,13 +64,6 @@ export function getAuthorizationServer(env: Env) {
                     description: 'Retry later',
                     statusCode: 503,
                 });
-            }
-            if (!scope.includes('offline_access')) {
-                if (grantType === 'authorization_code') return { refreshTokenTTL: 0 };
-                if (grantType === 'refresh_token')
-                    throw new OAuthError('invalid_grant', {
-                        description: 'Offline access was not granted',
-                    });
             }
         },
     });
@@ -78,6 +79,6 @@ export async function authenticateToken(env: Env, token: string) {
     const props = validated.props as McpProps;
     const auth = await authenticateMcpKey(env, props);
     if (validated.userId !== props.ownerId) throw new HttpError(401, 'invalid_token');
-    auth.scopes = auth.scopes.filter((scope) => validated.scope?.includes(scope));
+    if (!validated.scope?.includes('mcp')) throw new HttpError(401, 'invalid_token');
     return { auth, props, validated };
 }

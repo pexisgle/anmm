@@ -19,7 +19,6 @@ import dev.pexisgle.anmm.generated.models.Acknowledged
 import dev.pexisgle.anmm.generated.models.ApproveConnection
 import dev.pexisgle.anmm.generated.models.ApproveEnrollment
 import dev.pexisgle.anmm.generated.models.Approved
-import dev.pexisgle.anmm.generated.models.Cancelled
 import dev.pexisgle.anmm.generated.models.CommandAck
 import dev.pexisgle.anmm.generated.models.Connection
 import dev.pexisgle.anmm.generated.models.Continue
@@ -164,10 +163,10 @@ open class AnmmApi : ApiClient {
      * 
      * 
      * @param id 
-     * @return Cancelled
+     * @return Continue
      */
     @Suppress("UNCHECKED_CAST")
-    open suspend fun cancelConnection(id: kotlin.String): HttpResponse<Cancelled> {
+    open suspend fun cancelConnection(id: kotlin.String): HttpResponse<Continue> {
 
         val localVariableAuthNames = listOf<String>("deviceToken")
 

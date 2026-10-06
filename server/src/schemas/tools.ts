@@ -27,7 +27,6 @@ export type Tool = {
     write: boolean;
     retryable: boolean;
     schema: string;
-    scope: 'anmm:read' | 'anmm:write';
     targetKind?: string;
 };
 export function registerTools(schemas: Record<string, v.GenericSchema>): Tool[] {
@@ -60,7 +59,6 @@ export function registerTools(schemas: Record<string, v.GenericSchema>): Tool[] 
             write,
             retryable,
             schema: `mcp.${name}`,
-            scope: write ? 'anmm:write' : 'anmm:read',
             ...(retryable ? { targetKind } : {}),
         });
     }
@@ -93,7 +91,7 @@ export function registerTools(schemas: Record<string, v.GenericSchema>): Tool[] 
     tool('notifications.dismiss', 'Dismiss a notification on its source device.', idInput, true);
     tool(
         'notifications.send',
-        'Queue an encrypted notification for your active Android device and send an FCM sync hint. queued is durable acceptance, not delivery. Requires fcm:send.',
+        'Queue an encrypted notification for your active Android device and send an FCM sync hint. queued is durable acceptance, not delivery.',
         { device_id: uuid, title: required, body: str() },
         true,
     );

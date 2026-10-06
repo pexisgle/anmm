@@ -35,7 +35,6 @@ import dev.pexisgle.anmm.ui.RecordsScreen
 import dev.pexisgle.anmm.ui.RecoveryControls
 import dev.pexisgle.anmm.ui.ScreenRoute
 import dev.pexisgle.anmm.ui.SettingsPanel
-import dev.pexisgle.anmm.ui.StatusPill
 import dev.pexisgle.anmm.ui.route
 import dev.pexisgle.anmm.ui.screen
 import dev.pexisgle.anmm.ui.screenDestinations
@@ -213,6 +212,8 @@ class MainActivity : ComponentActivity() {
         val info by message.collectAsStateWithLifecycle()
         val revision by permissionRevision.collectAsStateWithLifecycle()
         val connect by connection.collectAsStateWithLifecycle()
+        val connectionBusy by model.connectionBusy.collectAsStateWithLifecycle()
+        val accountBusy by model.accountBusy.collectAsStateWithLifecycle()
         val requestedRoute by model.navigation.collectAsStateWithLifecycle()
         val returnUrl by model.continueUrl.collectAsStateWithLifecycle()
         val focusId by focus.collectAsStateWithLifecycle()
@@ -373,37 +374,27 @@ class MainActivity : ComponentActivity() {
                             "接続先: ${details.redirectOrigin}",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        details.scopes.forEach {
-                            StatusPill(
-                                if (it == "anmm:write") {
-                                    "記録の作成・更新"
-                                } else {
-                                    "記録の読み取り"
-                                },
-                                if (it == "anmm:write") {
-                                    Icons.Filled.Edit
-                                } else {
-                                    Icons.Filled.Visibility
-                                },
-                            )
-                        }
-                        Text("サーバーが暗号化済みデータを復号して読み書きします。端末がオフラインでも保存でき、通知やアラームは次回同期後に反映されます。")
+                        Text(
+                            "ANMMの全機能へのアクセスを許可します。サーバーがデータを復号し、記録の読み書き・通知送信・端末操作を行います。接続は設定からいつでも解除できます。"
+                        )
                     }
                 },
                 confirmButton = {
                     TextButton(
+                        enabled = !connectionBusy && !accountBusy,
                         onClick = {
                             model.approveConnection(details)
-                        }
+                        },
                     ) {
-                        Text("鍵を確認して承認")
+                        Text(if (connectionBusy) "処理中…" else "許可する")
                     }
                 },
                 dismissButton = {
                     TextButton(
+                        enabled = !connectionBusy && !accountBusy,
                         onClick = {
                             model.cancelConnection(details)
-                        }
+                        },
                     ) {
                         Text("許可しない")
                     }

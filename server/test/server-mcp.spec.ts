@@ -15,7 +15,6 @@ async function fixture() {
     const auth = {
         ownerId: device.owner_id,
         keyId: device.identity.keyId,
-        scopes: ['anmm:read', 'anmm:write', 'fcm:send'],
     };
     return {
         device,
@@ -276,15 +275,14 @@ describe('server-side encrypted MCP', () => {
                 v: 1,
                 ownerId: f.auth.ownerId,
                 epoch: 0,
-                scopes: f.auth.scopes,
             } as any),
         ).rejects.toBeDefined();
         await expect(
             authenticateMcpKey(bindings, {
-                v: 2,
+                v: 3,
                 ownerId: f.auth.ownerId,
                 epoch: 0,
-                scopes: f.auth.scopes,
+
                 keyId: f.auth.keyId,
                 masterKey: random(),
             }),
@@ -326,21 +324,13 @@ describe('server-side encrypted MCP', () => {
         ).toBe('');
         await expect(loadFlow(bindings, ticket, 'resume')).rejects.toBeDefined();
     });
-    it('rejects revoked, read-only, cross-owner and invalid operations without committing', async () => {
+    it('rejects revoked, cross-owner and invalid operations without committing', async () => {
         const f = await fixture(),
             other = await fixture();
         const task = (await f.executor.execute('tasks.create', { title: 'mine' })) as any;
         await expect(other.executor.execute('tasks.get', { id: task.id })).rejects.toMatchObject({
             code: 'record_not_found',
         });
-        await expect(
-            new ServerMcpExecutor(
-                bindings,
-                { ...f.auth, scopes: ['anmm:read'] },
-                0,
-                f.master,
-            ).execute('memos.add', { body: 'no' }),
-        ).rejects.toMatchObject({ code: 'insufficient_scope' });
         await expect(
             f.executor.execute('questions.create', { prompt: 'no options' }),
         ).rejects.toMatchObject({ code: 'invalid_question' });

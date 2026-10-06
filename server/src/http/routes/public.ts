@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import * as v from 'valibot';
-import { approveConsent, authorize, callback, resume } from '../../auth/authorization';
+import { authorize, callback, resume } from '../../auth/authorization';
 import { startGoogle } from '../../auth/browser';
 import { HttpError, origin } from '../../platform/types';
 import { schemas } from '../../schemas';
@@ -12,14 +12,14 @@ export const publicRoutes = new Hono<HttpEnv>();
 publicRoutes.get('/health', (c) =>
     c.json({
         status: 'ok',
-        version: '1.0.1-test',
+        version: APK_VERSION,
         encryption_version: 1,
         ready: true,
         encryption_required: true,
         google_oauth_configured: !!(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
     }),
 );
-publicRoutes.get('/download/ANMM.apk', (c) => downloadApk(c.req.raw, c.env));
+publicRoutes.get('/download/ANMM.apk', () => downloadApk());
 publicRoutes.get('/.well-known/assetlinks.json', (c) =>
     c.json([
         {
@@ -36,7 +36,7 @@ publicRoutes.get('/', (c) =>
     page(
         c,
         'ANMM',
-        `<p>通知・TODO・メモを暗号化して保存し、ChatGPT接続中はサーバーで復号して読み書きします。</p><p><strong>v${APK_VERSION}</strong>（テスト版）</p><p><a href="/download/ANMM.apk">Androidアプリ v${APK_VERSION} をダウンロード</a></p><p>このサイトから直接ダウンロードできます。この版は新規環境用です。Androidアプリを新規設定し、ChatGPTを再接続してください。</p><ol><li>ANMMをインストールし、接続先が ${escapeHtml(origin(c.env))} であることを確認してGoogleにログイン</li><li>初回は端末で鍵を生成してアカウントを初期化。追加端末はログイン後にQRで既存端末の承認を受けるか、復旧用の鍵を読み込む</li><li>復旧用の鍵ファイルを安全な場所に保存</li><li>ChatGPTに ${escapeHtml(origin(c.env))}/mcp を追加し、OAuth認証を開始。以前の接続は削除して再接続</li><li>更新済みのAndroid端末で復号・読み書きを許可して接続を承認</li></ol>`,
+        `<p>通知・TODO・メモを暗号化して保存し、ChatGPT接続中はサーバーで復号して読み書きします。</p><p><strong>v${APK_VERSION}</strong>（テスト版）</p><p><a href="/download/ANMM.apk">Androidアプリ v${APK_VERSION} をダウンロード</a></p><p>GitHubの公開リリースからダウンロードします。GitHubログインは不要です。Androidアプリを更新し、ChatGPTを再接続してください。端末の暗号鍵と保存済みデータは維持します。</p><ol><li>ANMMをインストールし、接続先が ${escapeHtml(origin(c.env))} であることを確認してGoogleにログイン</li><li>初回は端末で鍵を生成してアカウントを初期化。追加端末はログイン後にQRで既存端末の承認を受けるか、復旧用の鍵を読み込む</li><li>復旧用の鍵ファイルを安全な場所に保存</li><li>ANMMの「設定」→「ChatGPTとの接続」でMCP URLをコピーし、同じAndroid端末のChatGPTに ${escapeHtml(origin(c.env))}/mcp をOAuth接続として追加。本人確認が必要な場合だけGoogleにログイン</li><li>更新済みのANMMで接続相手を確認し、「許可する」を押す。許可すると全機能を利用でき、設定からいつでも解除可能。旧形式の接続は作り直してください</li></ol>`,
     ),
 );
 publicRoutes.get('/auth/google/start', (c) =>
@@ -55,7 +55,6 @@ publicRoutes.get('/auth/error', (c) =>
     ),
 );
 publicRoutes.get('/authorize', (c) => authorize(c));
-publicRoutes.post('/authorize', (c) => approveConsent(c));
 publicRoutes.get('/oauth/resume', (c) => resume(c));
 publicRoutes.on(['GET', 'POST'], '/app/:action', (c) => {
     const action = c.req.param('action');

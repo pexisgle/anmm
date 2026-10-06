@@ -40,12 +40,6 @@ export function createMcpResource(env: Env) {
             async fetch(request, bindings, ctx) {
                 if (!ctx.auth.scope.includes('mcp')) return insufficientScope(ctx.auth, ['mcp']);
                 const auth = await authenticateMcpKey(bindings, ctx.props);
-                auth.scopes = auth.scopes.filter((scope) => ctx.auth.scope.includes(scope));
-                if (
-                    request.headers.get('Mcp-Method')?.startsWith('resources/') &&
-                    !auth.scopes.includes('anmm:read')
-                )
-                    return insufficientScope(ctx.auth, ['anmm:read']);
                 const authInfo = {
                     token: ctx.auth.token,
                     clientId: ctx.auth.clientId ?? '',
@@ -59,8 +53,6 @@ export function createMcpResource(env: Env) {
                     request.method === 'POST' &&
                     request.headers.get('Mcp-Method') === 'subscriptions/listen'
                 ) {
-                    if (!auth.scopes.includes('anmm:read'))
-                        return insufficientScope(ctx.auth, ['anmm:read']);
                     if (
                         !(
                             await bindings.EVENT_RATE_LIMITER.limit({

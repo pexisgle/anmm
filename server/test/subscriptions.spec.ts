@@ -140,24 +140,23 @@ describe('resources and owner-scoped subscriptions', () => {
             expect(await state.storage.list()).toEqual(new Map());
         });
     });
-    it('denies readless or unknown resource filters before allocating a stream', async () => {
+    it('denies anonymous requests and unknown resource filters before allocating a stream', async () => {
         const f = await oauthFixture(),
-            t = await f.tokens('mcp anmm:write');
-        expect((await rpc(t.access_token, 'resources/list')).response.status).toBe(403);
+            t = await f.tokens();
+        expect((await rpc('', 'resources/list')).response.status).toBe(401);
         expect(
             (
                 await SELF.fetch(
-                    rpcRequest(t.access_token, 'subscriptions/listen', {
+                    rpcRequest('', 'subscriptions/listen', {
                         notifications: { resourceSubscriptions: ['anmm://records/task'] },
                     }),
                 )
             ).status,
-        ).toBe(403);
-        const r = await f.tokens();
+        ).toBe(401);
         expect(
             (
                 await SELF.fetch(
-                    rpcRequest(r.access_token, 'subscriptions/listen', {
+                    rpcRequest(t.access_token, 'subscriptions/listen', {
                         notifications: { resourceSubscriptions: ['anmm://other'] },
                     }),
                 )

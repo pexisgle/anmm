@@ -21,7 +21,7 @@ it('applies fresh generated migration containing only keyless account and device
 
 it('exposes only unversioned routes and the APK download', async () => {
     expect(await (await SELF.fetch(`${base}/health`)).json()).toMatchObject({
-        version: '1.0.1-test',
+        version: APK_VERSION,
         encryption_version: 1,
         ready: true,
     });

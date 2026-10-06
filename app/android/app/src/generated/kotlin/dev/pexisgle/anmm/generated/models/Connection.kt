@@ -26,7 +26,6 @@ import kotlinx.serialization.encoding.*
  * @param requestId 
  * @param clientName 
  * @param redirectOrigin 
- * @param scopes 
  * @param challenge 
  * @param expiresAt 
  */
@@ -39,8 +38,6 @@ data class Connection (
     @SerialName(value = "client_name") @Required val clientName: kotlin.String,
 
     @SerialName(value = "redirect_origin") @Required val redirectOrigin: kotlin.String,
-
-    @SerialName(value = "scopes") @Required val scopes: kotlin.collections.List<kotlin.String>,
 
     @SerialName(value = "challenge") @Required val challenge: kotlin.String,
 

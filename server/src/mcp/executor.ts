@@ -211,7 +211,6 @@ export class ServerMcpExecutor {
         return target;
     }
     async resourceSnapshot(kind: Kind) {
-        if (!this.auth.scopes.includes('anmm:read')) throw new HttpError(403, 'insufficient_scope');
         await this.authorized();
         const rows = (await this.list(kind))
             .filter(active)
@@ -232,26 +231,15 @@ export class ServerMcpExecutor {
         const input = v.parse(schemas[`tool.${tool}`]!, raw) as Data;
         const write =
             !tool.endsWith('.list') && !tool.endsWith('.get') && tool !== 'notifications.search';
-        if (
-            !this.auth.scopes.includes(write ? 'anmm:write' : 'anmm:read') ||
-            (tool === 'notifications.send' && !this.auth.scopes.includes('fcm:send'))
-        )
-            throw new HttpError(403, 'insufficient_scope');
         await this.authorized();
         const op = requestId ?? crypto.randomUUID();
         let canonical: string;
         try {
-            canonical = canonicalize([
-                tool,
-                input,
-                this.epoch,
-                [...this.auth.scopes].sort(),
-                this.auth.keyId,
-            ])!;
+            canonical = canonicalize([tool, input, this.epoch, this.auth.keyId])!;
         } catch {
             throw new HttpError(400, 'invalid_arguments');
         }
-        const fingerprint = await hmac(unb64(this.master), `anmm:mcp:fingerprint:v2:${canonical}`);
+        const fingerprint = await hmac(unb64(this.master), `anmm:mcp:fingerprint:v3:${canonical}`);
         if (write) {
             const replay = await this.replay(op, fingerprint);
             if (replay) {
@@ -583,10 +571,9 @@ export class ServerMcpExecutor {
     }
     private async authorized() {
         return authenticateMcp(this.env, {
-            v: 1,
+            v: 2,
             ownerId: this.auth.ownerId,
             epoch: this.epoch,
-            scopes: this.auth.scopes,
         });
     }
     private checkSize(value: unknown) {

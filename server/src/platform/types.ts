@@ -1,17 +1,15 @@
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
 export type Env = CloudflareBindings & { FCM_SERVICE_ACCOUNT_JSON?: string };
-export type AuthContext = { ownerId: string; deviceId?: string; keyId: string; scopes: string[] };
-export type McpIdentity = { v: 1; ownerId: string; epoch: number; scopes: string[] };
+export type AuthContext = { ownerId: string; deviceId?: string; keyId: string };
+export type McpIdentity = { v: 2; ownerId: string; epoch: number };
 export type McpProps = {
-    v: 2;
+    v: 3;
     ownerId: string;
     epoch: number;
-    scopes: string[];
     keyId: string;
     masterKey: string;
 };
-export const SCOPES = ['anmm:read', 'anmm:write'];
 export class HttpError extends Error {
     constructor(
         public status: ContentfulStatusCode,

@@ -3,7 +3,7 @@
   "info": {
     "title": "ANMM",
     "description": "Development documentation",
-    "version": "1.0.1-test"
+    "version": "1.0.3-test"
   },
   "servers": [
     {
@@ -308,12 +308,6 @@
           "redirect_origin": {
             "type": "string"
           },
-          "scopes": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "challenge": {
             "type": "string"
           },
@@ -326,7 +320,6 @@
           "request_id",
           "client_name",
           "redirect_origin",
-          "scopes",
           "challenge",
           "expires_at"
         ]
@@ -1589,7 +1582,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Cancelled"
+                  "$ref": "#/components/schemas/Continue"
                 }
               }
             }

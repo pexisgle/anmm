@@ -1,6 +1,6 @@
 # server の設計と公式仕様の解釈
 
-`test-server/` の Hono / Cloudflare OAuth / openid-client / MCP SDK / FCM の分担を採用し、ANMM の端末承認、本文暗号化、競合制御、操作台帳を組み合わせています。互換 API や既存データの移行は提供しません。新しい Worker、D1、OAuth KV、APK KV を使います。
+`test-server/` の Hono / Cloudflare OAuth / openid-client / MCP SDK / FCM の分担を採用し、ANMM の端末承認、本文暗号化、競合制御、操作台帳を組み合わせています。互換 API や既存データの移行は提供しません。新しい Worker、D1、OAuth KV を使います。APKはGitHub Releaseの公開assetへ転送して配布します。
 
 ## 構成
 
@@ -12,11 +12,11 @@
 
 ## 認証と暗号化
 
-issuer は `PUBLIC_ORIGIN`、公開 URL は `/authorize`、`/oauth/token`、`/oauth/register`、Google callback は `/callback` です。DCR と CIMD を有効にし、認可には PKCE S256、登録済み redirect URI、`PUBLIC_ORIGIN/mcp` の resource binding、`mcp` scope を要求します。業務権限は `anmm:read`、`anmm:write`、通知送信は追加で `fcm:send` です。`offline_access` を承認した場合だけ refresh を発行します。access は 1 時間、refresh は初回認可から 30 日です。
+issuer は `PUBLIC_ORIGIN`、公開 URL は `/authorize`、`/oauth/token`、`/oauth/register`、Google callback は `/callback` です。DCR と CIMD を有効にし、認可には PKCE S256、登録済み redirect URI、`PUBLIC_ORIGIN/mcp` の resource binding、`mcp` scope を要求します。権限は接続の許可・不許可だけです。許可済み接続には読み取り・書き込み・通知送信・購読を含む全機能を提供し、refreshを自動発行します。access は 1 時間、refresh は初回認可から 30 日です。
 
 Google への要求は `openid` に限定します。openid-client の discovery、PKCE、nonce、issuer、audience、期限検証に加え、`enableNonRepudiationChecks` で RS256 署名も検証します。所有者は検証済み `sub` から導出し、メールアドレスでアカウントを統合しません。Google の access / refresh / ID token は保存しません。
 
-Google ログインだけでは MCP に復号鍵を渡しません。Android が所有者・接続先・要求・チャレンジ・鍵 ID を署名し、共有鍵を承認する必要があります。承認後は生の resume ticket を鍵材料として props を暗号化し、D1 にハッシュと暗号文を保存します。ブラウザーの一致を検査して条件付き更新で一度だけ消費し、暗号文も消去してから OAuth の認可を完了します。consent と upstream callback にも同じ D1 の一度限りの消費を加えています。
+Google ログインだけでは MCP に復号鍵を渡しません。Android が所有者・接続先・要求・チャレンジ・鍵 ID を署名し、共有鍵を承認する必要があります。承認後は生の resume ticket を鍵材料として props を暗号化し、D1 にハッシュと暗号文を保存します。ブラウザーの一致を検査して条件付き更新で一度だけ消費し、暗号文も消去してから OAuth の認可を完了します。Google本人確認はブラウザーに結び付けた暗号化フローをD1で一度だけ消費します。有効なブラウザーセッションがあればGoogleログインを省略し、Androidの「許可する／許可しない」だけで決定します。ブラウザーの承認フォームはありません。拒否時もブラウザーの一致を検査し、OAuthのaccess_deniedを返します。旧形式のprops、旧スコープ、旧認証フローは受け付けません。
 
 Cloudflare OAuth provider は token 由来の鍵で props の復号鍵を AES-KW で包み、props を AES-GCM で暗号化して OAuth KV に保存します。D1 / KV とサーバー設定の秘密だけでは保存本文を復号できません。生の OAuth token、resume ticket、実行中の Worker へアクセスできる場合はこの保証の対象外です。OAuth grant の metadata は平文なので本文や鍵を入れません。SDK の authInfo / DO / ログにも復号鍵を渡しません。
 
@@ -26,7 +26,7 @@ Cloudflare OAuth provider は token 由来の鍵で props の復号鍵を AES-KW
 
 `anmm://records/{kind}` は notification、task、memo、alarm、location、question、report、device の 8 種類です。削除・保持期限処理後の有効なレコードを作成日時降順、ID 順で最大 50 件返し、応答は `{items, limit:50, has_more}` です。追加取得には既存の list/search ツールを使います。`anmm://operations` は最新 50 件の完了操作のメタデータを返します。
 
-旧 MCP protocol は拒否します。HTTP header と JSON-RPC `_meta` の version / method / name の一致は SDK が検証します。`subscriptions/listen` は `anmm:read` を必須とし、固定 URI だけを受け付けます。SDK の event bus はプロセス内なので、全リクエスト共通の DO 内で所有者と世代ごとに分離します。DO には OAuth bearer、鍵、本文を渡しません。D1 の `event_leases` は所有者・世代・URI・期限だけを持ち、購読のある所有者だけに配信します。
+旧 MCP protocol は拒否します。HTTP header と JSON-RPC `_meta` の version / method / name の一致は SDK が検証します。`subscriptions/listen` は有効な接続の許可を必須とし、固定 URI だけを受け付けます。SDK の event bus はプロセス内なので、全リクエスト共通の DO 内で所有者と世代ごとに分離します。DO には OAuth bearer、鍵、本文を渡しません。D1 の `event_leases` は所有者・世代・URI・期限だけを持ち、購読のある所有者だけに配信します。
 
 接続は所有者ごと最大 32、本体の寿命は 5 分または access の失効時刻までです。切断・期限・失効で stream / SDK bus / timer / lease を解放します。再接続後は resource を読み直してください。更新通知は URI のみで、永続的な配送や通知の再生は提供しません。DO eviction やヒントの欠落があっても保存データは resource / sync から取得できます。
 
@@ -34,7 +34,7 @@ Cloudflare OAuth provider は token 由来の鍵で props の復号鍵を AES-KW
 
 `PUT /api/devices/current/push {fid}` は端末 token で認証した本人の有効な端末だけを更新します。FID は一意で、他端末からの付け替えを拒否します。DELETE、logout、FCM の `UNREGISTERED` で対象を消去します。送信エラー時の消去は FID も照合し、更新済みの新しい FID を消しません。
 
-`notifications.send` は `device_id`、`title`、`body`、UUID の `request_id` を必須とし、`anmm:write` と `fcm:send` を要求します。通知レコード、暗号化コマンド、操作結果を一括確定し、`{operation_id, record, delivery:'queued'}` を返します。同じ要求 ID の再送は初回結果を返し、コマンドやヒントを増やしません。成功は保存完了を意味し、端末で表示済みという意味ではありません。
+`notifications.send` は `device_id`、`title`、`body`、UUID の `request_id` を必須とし、有効な接続の許可だけを要求します。通知レコード、暗号化コマンド、操作結果を一括確定し、`{operation_id, record, delivery:'queued'}` を返します。同じ要求 ID の再送は初回結果を返し、コマンドやヒントを増やしません。成功は保存完了を意味し、端末で表示済みという意味ではありません。
 
 google-auth-library の JWT client に RS256 assertion とサービス token のキャッシュを任せ、宛先は公式 OAuth / FCM endpoint に固定します。HTTP v1 に送る data は `{type:'sync_hint'}` のみ、Android priority は normal、collapse key は `anmm-sync` です。timeout や不正な成功応答では acceptance が不明なので自動的に再送しません。FCM 失敗で確定済み操作を巻き戻しません。
 
@@ -47,7 +47,7 @@ rate limit は tool / resource read が所有者ごと 60/分、listen 開始が
 | 公式資料 | 解釈と実装 |
 | --- | --- |
 | [OAuth authorization server](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/authorization-server.md)、[resource servers](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/resource-servers.md) | protocol と metadata は library に任せる。`requiredScopes` の広告だけで許可しない。handler で実際の scope と D1 epoch を検証する。 |
-| [consent](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/consent-page.md)、[upstream sign-in](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/upstream-sign-in.md) | client 表示は未信頼。HTML escaping と browser cookie binding を使う。KV get/delete を排他的消費とみなさず D1 条件付き更新を追加する。redirect は library が検証した宛先だけにする。 |
+| [authorization server](https://github.com/cloudflare/workers-oauth-provider/blob/main/docs/authorization-server.md) | 本人確認とAndroidの接続許可を分離する。client表示はHTML escapingし、Googleフローと許可・拒否の復帰ticketはブラウザーに結び付けてD1条件付き更新で一度だけ消費する。redirectはlibraryが検証した宛先だけにする。 |
 | [OAuth storage](https://github.com/cloudflare/workers-oauth-provider/blob/main/storage-schema.md) | encrypted props と token-derived key wrapping を再実装しない。平文 grant metadata / 生 token を保存しない。現在・前回 refresh の扱いを独自に変更しない。 |
 | [openid-client signature checks](https://github.com/panva/openid-client/blob/main/docs/functions/enableNonRepudiationChecks.md) | HTTPS 経由の token response に頼る既定動作に加え、ID token の署名検証を明示的に有効化する。 |
 | [MCP SDK v2](https://ts.sdk.modelcontextprotocol.io/v2/)、[2026 transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) | SDK に routing / protocol validation / subscriptions を任せる。bus の process-local 性を DO で解消し、完全な Origin を照合する。 |
@@ -60,7 +60,7 @@ rate limit は tool / resource read が所有者ごと 60/分、listen 開始が
 
 ## 新環境の準備と検証
 
-1. `wrangler.jsonc` の `PUBLIC_ORIGIN`、route、APP 証明書を新環境へ合わせます。新しい D1 / OAUTH_KV / DOWNLOADS を作成して新しい ID を設定します。旧環境にはこの migration を適用しません。
+1. `wrangler.jsonc` の `PUBLIC_ORIGIN`、route、APP 証明書を新環境へ合わせます。新しい D1 / OAUTH_KV を作成して新しい ID を設定します。旧環境にはこの migration を適用しません。
 2. `AUTH_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` を設定し、Google の承認済み redirect URI を `{PUBLIC_ORIGIN}/callback` にします。
 3. FCM を使う場合は同じ新しい Firebase project のサービスアカウントを `FCM_SERVICE_ACCOUNT_JSON` に設定します。Android の `app/android/app/google-services.json` には release / debug の両 application ID に合う設定を用意します。ファイルは Git 対象外です。GitHub の `GOOGLE_SERVICES_JSON` Secret に release アプリ `dev.pexisgle.anmm` を含む JSON 全文を保存します。Release workflow は設定を復元・検査し、設定がない場合は公開しません。ファイルがないローカル build は Firebase plugin を適用せず、定期同期で動作します。
 4. スキーマ変更は `src/data/schema.ts` を更新して `npm --workspace server run db:generate`、契約変更は `npm run generate`。Drizzle Kit が生成した migration directory の SQL / snapshot だけを管理します。SQL は手で編集しません。過去のマイグレーションは削除し、新環境用の初期マイグレーションに統合しています。
@@ -80,3 +80,9 @@ Node.js 22.5 以降の `node:sqlite` を使用します。初回は `server/` �
 今回の検証では、サーバー143テスト、Android単体28テスト、Android 16専用エミュレーター上の計装89テストが成功しました。型検査・Lint・整形、OpenAPI / Kotlin生成物の整合性、Workerのdry-run、Android Debugビルド、Firebaseの実設定とテスト用署名によるReleaseビルド・単体28件・Lintも成功しています。公開先のhealth、OAuthメタデータ、assetlinks、Googleへの認証開始を確認しました。Google側に新環境のredirect URIを追加し、redirect_uri_mismatchも解消しています。
 
 Firebaseプロジェクトは `anmm-v2-pexisgle`、送信用サービスアカウントは `anmm-v2-fcm@anmm-v2-pexisgle.iam.gserviceaccount.com` です。`roles/firebasecloudmessaging.admin` を付与し、FCMのvalidate-only送信APIで200を確認しています。Workerの `FCM_SERVICE_ACCOUNT_JSON` とGitHubの `GOOGLE_SERVICES_JSON` は設定済みです。Androidの専用エミュレーターでも実際のFirebaseへの登録とアプリへのコールバック保存が成功しました。OAuth / Google OIDC / FCMの完全な動作はHTTPを模擬したテストで確認しています。公開用APKでのGoogleログイン・端末承認・MCP認可・Push受信を通した実接続確認は未実施です。
+
+## v1.0.3-test のプレリリース
+
+ChatGPT接続の権限を許可・不許可の二択に統一しました。許可すると全機能を利用できます。旧形式のChatGPT接続は作り直してください。端末の暗号鍵と保存済みデータを維持し、DB migrationは追加しません。Androidの設定からMCP URLをコピーできます。
+
+APKダウンロードはGitHub Releaseの版を固定したasset URLへ302で転送します。使用しなくなったDOWNLOADSのbindingを外しました。既存KV namespaceのデータは削除しません。公開順は署名付きAPKのリリース、署名・SHA-256の照合、Workerのデプロイです。

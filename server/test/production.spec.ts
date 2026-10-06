@@ -1,38 +1,27 @@
-import { env, SELF } from 'cloudflare:test';
+import { SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { APK_KEY, APK_VERSION } from '../src/http/download';
+import { APK_URL, APK_VERSION } from '../src/http/download';
 
 describe('production distribution', () => {
-    it('serves the published APK directly without GitHub login and supports HEAD', async () => {
-        const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xff, 0x00]);
-        const sha256 = 'a'.repeat(64);
-        await env.DOWNLOADS.put(APK_KEY, bytes, { metadata: { sha256, size: bytes.length } });
+    it('redirects GET and HEAD to the exact published release asset', async () => {
         for (const method of ['GET', 'HEAD']) {
             const response = await SELF.fetch('https://test.example/download/ANMM.apk', {
                 method,
                 redirect: 'manual',
             });
-            expect(response.status).toBe(200);
-            expect(response.headers.get('location')).toBeNull();
-            expect(response.headers.get('content-type')).toBe(
-                'application/vnd.android.package-archive',
+            expect(response.status).toBe(302);
+            expect(response.headers.get('location')).toBe(
+                'https://github.com/pexisgle/anmm/releases/download/v1.0.3-test/ANMM.apk',
             );
-            expect(response.headers.get('content-length')).toBe(String(bytes.length));
-            expect(response.headers.get('content-disposition')).toContain(
-                `ANMM-v${APK_VERSION}.apk`,
-            );
-            expect(response.headers.get('x-checksum-sha256')).toBe(sha256);
+            expect(response.headers.get('location')).toBe(APK_URL);
             expect(response.headers.get('cache-control')).toBe('no-store');
-            expect(new Uint8Array(await response.arrayBuffer())).toEqual(
-                method === 'GET' ? bytes : new Uint8Array(),
-            );
+            expect(await response.text()).toBe('');
         }
     });
-    it('fails explicitly when the APK has not been published', async () => {
-        await env.DOWNLOADS.delete(APK_KEY);
-        const response = await SELF.fetch('https://test.example/download/ANMM.apk');
-        expect(response.status).toBe(503);
-        expect(await response.json()).toEqual({ error: 'download_unavailable' });
+    it('reports the published version in health', async () => {
+        const response = await SELF.fetch('https://test.example/health');
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ status: 'ok', version: APK_VERSION });
     });
     it('shows the test version and installation steps on the download page', async () => {
         const response = await SELF.fetch('https://test.example/');

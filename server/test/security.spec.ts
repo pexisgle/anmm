@@ -125,7 +125,6 @@ describe('v1 enrollment lifecycle', () => {
             ownerId: pending.owner_id,
             deviceId: pending.device_id,
             keyId: identity.keyId,
-            scopes: ['anmm:read', 'anmm:write'],
         });
         await database
             .db({ DB: env.DB })
@@ -412,16 +411,15 @@ describe('authentication', () => {
                 .then((row) => row ?? null),
         ).toEqual({ revoked: 1 });
     });
-    it('requires exact v1 keyless MCP props and authoritative account epoch', async () => {
+    it('requires exact v2 keyless MCP identity and authoritative account epoch', async () => {
         const device = await activeDevice();
-        const props = { v: 1 as const, ownerId: device.owner_id, epoch: 0, scopes: ['anmm:read'] };
+        const props = { v: 2 as const, ownerId: device.owner_id, epoch: 0 };
         expect(await authenticateMcp(bindings, props)).toEqual({
             ownerId: device.owner_id,
             keyId: device.identity.keyId,
-            scopes: ['anmm:read'],
         });
         for (const invalid of [
-            { ...props, v: 2 },
+            { ...props, v: 1 },
             { ...props, masterKey: random() },
             { ...props, keyId: device.identity.keyId },
             { ...props, epoch: 1 },

@@ -114,6 +114,7 @@ class MainViewModel(
                 },
             )
     private val accountBusyState = MutableStateFlow(false)
+    private val connectionBusyState = MutableStateFlow(false)
     var recoveryPassword = ""
     private val enrollmentDetailsState = MutableStateFlow<Enrollment?>(null)
     private val pairingCodeState = MutableStateFlow<PairingCode?>(null)
@@ -121,6 +122,7 @@ class MainViewModel(
     private var enrollmentId: String? = null
     val message = messageState.asStateFlow()
     val accountBusy = accountBusyState.asStateFlow()
+    val connectionBusy = connectionBusyState.asStateFlow()
     val enrollmentDetails = enrollmentDetailsState.asStateFlow()
     val pairingCode = pairingCodeState.asStateFlow()
     val pairingApproval =
@@ -241,35 +243,39 @@ class MainViewModel(
         showMessage("回答を端末に保存しました")
     }
 
-    fun approveConnection(details: Connection) = launch {
-        val id = details.requestId
-        val signature =
-            withContext(Dispatchers.IO) {
-                vault.signature(
-                    buildJsonArray {
-                            add("anmm")
-                            add(2)
-                            add("connect")
-                            add(serverOrigin(vault.read()))
-                            add(vault.read().ownerId!!)
-                            add(id)
-                            add(details.challenge)
-                            add(vault.read().expectedKeyId!!)
-                        }
-                        .toString()
+    fun approveConnection(details: Connection) =
+        connectionAction(details) {
+            val id = details.requestId
+            val signature =
+                withContext(Dispatchers.IO) {
+                    vault.signature(
+                        buildJsonArray {
+                                add("anmm")
+                                add(2)
+                                add("connect")
+                                add(serverOrigin(vault.read()))
+                                add(vault.read().ownerId!!)
+                                add(id)
+                                add(details.challenge)
+                                add(vault.read().expectedKeyId!!)
+                            }
+                            .toString()
+                    )
+                }
+            val result = api.call {
+                approveConnection(
+                    id,
+                    ApproveConnection(
+                        signature = signature,
+                        masterKey = vault.read().masterKey!!,
+                        keyId = vault.read().expectedKeyId!!,
+                    ),
                 )
             }
-        val result = api.call {
-            approveConnection(
-                id,
-                ApproveConnection(
-                    signature = signature,
-                    masterKey = vault.read().masterKey!!,
-                    keyId = vault.read().expectedKeyId!!,
-                ),
-            )
+            finishConnection(result.continueUrl)
         }
-        val url = result.continueUrl
+
+    private suspend fun finishConnection(url: String) {
         check(sameServer(url, api.origin()) && URI(url).path == "/oauth/resume") {
             "invalid_return_url"
         }
@@ -277,9 +283,37 @@ class MainViewModel(
         saved["continueUrl"] = url
     }
 
-    fun cancelConnection(details: Connection) = launch {
-        api.call { cancelConnection(details.requestId) }
-        saved["connection"] = null
+    fun cancelConnection(details: Connection) =
+        connectionAction(details) {
+            val result = api.call { cancelConnection(details.requestId) }
+            finishConnection(result.continueUrl)
+        }
+
+    private fun connectionAction(details: Connection, block: suspend () -> Unit) {
+        if (connectionBusyState.value || accountBusyState.value) return
+        val pending = saved.get<String>("connection") ?: return
+        if (KeyCrypto.json.decodeFromString<Connection>(pending).requestId != details.requestId) {
+            return
+        }
+        connectionBusyState.value = true
+        launch {
+            try {
+                check(details.expiresAt > System.currentTimeMillis()) { "connection_expired" }
+                block()
+            } catch (error: Exception) {
+                if (
+                    error.message == "connection_expired" ||
+                        (error is ApiError && error.status == 410)
+                ) {
+                    saved["connection"] = null
+                    showMessage("接続要求の期限が切れました。ChatGPTから接続をやり直してください。")
+                } else {
+                    throw error
+                }
+            } finally {
+                connectionBusyState.value = false
+            }
+        }
     }
 
     fun startLogin() = launch {
@@ -296,7 +330,7 @@ class MainViewModel(
     }
 
     private fun accountAction(block: suspend () -> Unit) {
-        if (accountBusyState.value) return
+        if (accountBusyState.value || connectionBusyState.value) return
         accountBusyState.value = true
         launch {
             try {
@@ -317,6 +351,7 @@ class MainViewModel(
             val ready = sessions.afterLogin()
             messageState.value = if (ready) "ログインしました" else "本人確認が完了しました。鍵の設定または端末の承認を続けてください"
         } else {
+            if (connectionBusyState.value) return@launch
             check(sessions.ready()) { "login_and_key_required" }
             saved["connection"] =
                 KeyCrypto.json.encodeToString(api.call { connectionDetails(action.second) })

@@ -93,16 +93,14 @@ describe('owned FID registration, queued notifications and HTTP v1 hints', () =>
         ).toBeNull();
         expect((await put(a.device_token, 'fid-three')).status).toBe(401);
     });
-    it('requires fcm:send and a request ID; retries return the receipt without a second command', async () => {
-        const f = await oauthFixture(),
-            readWrite = await f.tokens('mcp anmm:read anmm:write');
+    it('allows notification sending with connection approval; retries do not duplicate commands', async () => {
+        const f = await oauthFixture();
         const args = {
             device_id: f.device.device_id,
             title: 'encrypted title',
             body: 'encrypted body',
             request_id: crypto.randomUUID(),
         };
-        expect((await call(readWrite.access_token, 'notifications.send', args)).isError).toBe(true);
         const t = await f.tokens();
         const first = await call(t.access_token, 'notifications.send', args),
             second = await call(t.access_token, 'notifications.send', args);

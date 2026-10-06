@@ -2,18 +2,20 @@
 
 Android の通知・TODO・メモ・アラーム・質問・レポートを同期し、ChatGPT から MCP 経由で読み書きするアプリです。Google ログインによる本人確認と、Android 端末による MCP 接続の承認を使用します。通常の同期本文は暗号化して保存します。MCP接続承認時に復号鍵をOAuthの暗号化されたpropsへ渡し、サーバーがリクエスト中に復号・読み書きします。生の復号鍵とOAuthトークンは永続保存しません。
 
-新環境の既定 URL は https://anmm-v2.pexisgle.dev、MCP URL は https://anmm-v2.pexisgle.dev/mcp です。公開は未実施です。Android アプリは `dev.pexisgle.anmm`、表示名は ANMM です。
+新環境の既定 URL は https://anmm-v2.pexisgle.dev、MCP URL は https://anmm-v2.pexisgle.dev/mcp です。プレリリースは `v1.0.3-test` です。Android アプリは `dev.pexisgle.anmm`、表示名は ANMM です。
+
+旧形式のChatGPT接続・認証フローとは互換性がありません。Androidとサーバーを更新して接続を作り直してください。端末の暗号鍵や保存済みデータは維持します。
 
 ## 使い始める
 
-1. [新環境のサイト（公開後）](https://anmm-v2.pexisgle.dev) から `v1.0.1-test` のAPKをダウンロードしてインストールします。GitHubログインは不要です。この再設計は新しいサーバー環境への新規登録を対象とします。旧環境のデータ移行と互換 API は提供しません。
+1. [ANMMのサイト](https://anmm-v2.pexisgle.dev) から `v1.0.3-test` のAPKをダウンロードしてインストールします。GitHubログインは不要です。この再設計は新しいサーバー環境への新規登録を対象とします。旧環境のデータ移行と互換 API は提供しません。
 2. 接続先を確認して Google でログインします。最初の端末は「暗号鍵を生成して開始」で設定します。
 3. 2台目以降は同じ Google アカウントでログインします。新端末に表示されたQRを既存端末の「設定」→「別の端末を追加」で読み取り、承認します。QRは5分で失効し、一度だけ利用できます。
 4. 「設定」の「暗号鍵と接続」で復旧ファイルを書き出し、ファイルと12文字以上のパスワードを別々に保管します。既存端末を失った場合、復旧ファイルを取り込んで同じ Google アカウントでログインします。使用する機能に必要な OS 権限を許可します。
-5. 同じ Android 端末の ChatGPT で MCP URL を OAuth 接続として登録します。読み取りは `anmm:read`、書き込みは `anmm:write` です。
-6. ブラウザで同じ Google アカウントを確認し、ANMM を開いて接続元と権限を確認して承認します。
+5. ANMMの「設定」→「ChatGPTとの接続」でMCP URLをコピーし、同じAndroid端末のChatGPTにOAuth接続として登録します。
+6. 本人確認が必要な場合だけ同じGoogleアカウントでログインします。ANMMを開き、接続相手を確認して「許可する」を押します。権限は許可・不許可の二択で、許可すると全機能を利用できます。
 
-接続先は設定から変更できます。ログイン中の切り替えとログアウトは、端末トークンの失効を確認してから端末内データを消去します。同じ接続先でのログアウトは暗号鍵を保持します。別アカウントへログインする場合は元の鍵を端末内の暗号化された資格情報に保管し、本人確認できたアカウント・接続先に一致する鍵だけを使用します。元のアカウントへ戻ると保管した鍵を再使用します。接続先を変更すると、その接続先に結び付いた保管済みの鍵も消去します。MCP 接続も停止する場合は「すべてのMCP接続を解除」を使用します。
+接続先は設定から変更できます。ログイン中の切り替えとログアウトは、端末トークンの失効を確認してから端末内データを消去します。同じ接続先でのログアウトは暗号鍵を保持します。別アカウントへログインする場合は元の鍵を端末内の暗号化された資格情報に保管し、本人確認できたアカウント・接続先に一致する鍵だけを使用します。元のアカウントへ戻ると保管した鍵を再使用します。接続先を変更すると、その接続先に結び付いた保管済みの鍵も消去します。MCP 接続も停止する場合は「ChatGPTとの接続をすべて解除」を使用します。
 
 ## 構成
 
@@ -48,9 +50,7 @@ Android の `dev.pexisgle.anmm` 配下は `auth`、`crypto`、`data`、`network`
 
 新しいサーバーは2026-10-06にローカルからCloudflare Workersへデプロイしました。新WorkerのGitHub自動デプロイ連携は未設定です。連携する場合は下表の設定で `main` の更新をデプロイします。Android APK は GitHub Actions の `Release Android` が `vMAJOR.MINOR.PATCH` または `vMAJOR.MINOR.PATCH-test` タグから生成し、GitHub Release に `ANMM.apk` と `SHA256SUMS` を公開します。`-test`などの接尾辞があるタグはプレリリースとして公開します。
 
-新環境のAPK配信では、署名とSHA-256を確認したGitHub Releaseの同一ファイルを専用KV `DOWNLOADS` に保存し、`/download/ANMM.apk`から直接配信します。OAuth の暗号化情報は専用 KV、端末・ブラウザーセッションと失効世代は D1 で管理します。配布ファイルを更新する場合は、`server/src/http/download.ts`の版・ファイル名と公開ページを合わせ、`DOWNLOADS`へAPKをアップロードします。KVのメタデータには`sha256`と`size`を設定します。APKが未公開の場合は503を返します。
-
-現行の Release APK は KV の1値25 MiB上限を超えるため、この直接配信方式で新しい APK を公開することはできません。APK 配布は将来 GitHub Releases の asset URL へのリダイレクトへ変更する予定です。今回の修正では配布実装を変更していません。
+APKはGitHub Releaseで公開します。`/download/ANMM.apk` は `server/src/http/download.ts` の版に対応する公開asset URLへ302で転送します。GitHubログインは不要です。署名とSHA-256を検証してから公開し、APKの公開を確認した後にWorkerをデプロイします。KVの1値25 MiB上限に依存しないため、大きいAPKも配布できます。OAuthの暗号化情報は専用KV、端末・ブラウザーセッションと失効世代はD1で管理します。
 
 ビルド環境などの問題を修正して同じタグを公開し直す場合は、Actions の `Release Android` を `main` から手動実行し、`tag` に既存タグを指定します。アプリのソースは指定タグから取得するため、タグの付け替えは不要です。
 
@@ -73,8 +73,8 @@ Android リリース用の GitHub Secrets は `KEYSTORE_BASE64`、`KEYSTORE_PASS
 リリース例:
 
 ```powershell
-rtk git tag v1.0.1-test
-rtk git push origin v1.0.1-test
+rtk git tag v1.0.3-test
+rtk git push origin v1.0.3-test
 ```
 
 ## 開発と検証
@@ -253,15 +253,15 @@ Googleログインは本人確認であり、データへのアクセス許可�
 
 ## ChatGPT 連携と新環境の初期構築
 
-MCP は 2026-07-28 のみ対応します。issuer は PUBLIC_ORIGIN、認可は /authorize、交換は /oauth/token、DCR は /oauth/register、Google callback は /callback です。CIMD も有効です。Google の本人確認後に Android の署名付き承認を要求し、Cloudflare OAuth provider の token 由来の暗号化 props で共有鍵を保護します。D1 / OAuth KV / サーバー設定の秘密だけでは保存本文を復号できません。access は 1 時間、offline_access を承認した refresh は初回認可から 30 日です。refresh の前回値の扱いは公式 provider の仕様に従います。D1 epoch により即時失効します。
+MCP は 2026-07-28 のみ対応します。issuer は PUBLIC_ORIGIN、認可は /authorize、交換は /oauth/token、DCR は /oauth/register、Google callback は /callback です。CIMD も有効です。Google の本人確認後に Android の署名付き承認を要求し、Cloudflare OAuth provider の token 由来の暗号化 props で共有鍵を保護します。D1 / OAuth KV / サーバー設定の秘密だけでは保存本文を復号できません。権限は単一の `mcp` のみで、許可済み接続は全機能を利用できます。access は1時間、refreshは初回認可から30日で、許可時に自動発行します。refresh の前回値の扱いは公式 provider の仕様に従います。D1 epoch により即時失効します。
 
 固定 resource は anmm://records/{kind}（notification、task、memo、alarm、location、question、report、device）と anmm://operations です。本文の snapshot は最新 50 件と has_more を返します。購読は所有者・世代・URI で分離し、最大 32 接続、5 分または token 期限で終了します。切断時に stream と D1 lease を解放します。DO へ鍵・本文・bearer を渡しません。再接続後は resource を読み直してください。
 
-通知送信ツール notifications.send は device_id / title / body / UUID request_id を必須とし、anmm:write と fcm:send が必要です。レコード・暗号化コマンド・返却結果を同じ D1 batch で確定し、delivery: queued を返します。同じ ID の再送は二重実行しません。他の書き込みも request_id を使って安全に再送できます。完了操作の metadata と 7 日間の暗号化結果を保持します。FCM は normal priority の同期ヒントだけを送り、同期後に端末コマンドを実行します。OS の制約により即時表示は保証しません。
+通知送信ツール notifications.send は device_id / title / body / UUID request_id を必須とし、有効な接続の許可だけが必要です。レコード・暗号化コマンド・返却結果を同じ D1 batch で確定し、delivery: queued を返します。同じ ID の再送は二重実行しません。他の書き込みも request_id を使って安全に再送できます。完了操作の metadata と 7 日間の暗号化結果を保持します。FCM は normal priority の同期ヒントだけを送り、同期後に端末コマンドを実行します。OS の制約により即時表示は保証しません。
 
-新しい Worker anmm-server-v2、D1 anmm-server-v2-db、OAUTH_KV、DOWNLOADS を使用します。wrangler.jsonc に新しく作成したリソースの ID と公開 origin を設定し、新しい D1 に生成済みの初期 migration を適用してください。旧 Worker / D1 / KV は変更・削除しません。新 Android は新環境へ新規登録してください。Firebase config がないローカル build も定期同期で動作します。
+新しい Worker anmm-server-v2、D1 anmm-server-v2-db、OAUTH_KV を使用します。APKはGitHub Releaseで配布します。wrangler.jsonc に新しく作成したリソースの ID と公開 origin を設定し、新しい D1 に生成済みの初期 migration を適用してください。旧 Worker / D1 / KV は変更・削除しません。新 Android は新環境へ新規登録してください。Firebase config がないローカル build も定期同期で動作します。
 
-公式資料の解釈、データフロー、公開 API、rate limit、Firebase の設定、migration の生成手順は [server の設計文書](server/README.md) に記録しています。この変更ではリモートの構築・デプロイ・APK 公開を実施していません。
+公式資料の解釈、データフロー、公開 API、rate limit、Firebase の設定、migration の生成手順は [server の設計文書](server/README.md) に記録しています。プレリリースの公開手順は「自動デプロイとリリース」を参照してください。
 
 ## 主な機能
 

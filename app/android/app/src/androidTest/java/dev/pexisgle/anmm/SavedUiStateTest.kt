@@ -82,7 +82,6 @@ class SavedUiStateTest {
                     "request",
                     "client",
                     "https://client.example",
-                    listOf("anmm:read"),
                     "challenge",
                     10000,
                 )
