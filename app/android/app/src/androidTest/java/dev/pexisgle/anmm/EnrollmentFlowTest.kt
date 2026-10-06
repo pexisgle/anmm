@@ -547,7 +547,6 @@ class EnrollmentFlowTest {
                         app.vault,
                         auth,
                         app.api,
-                        app.scheduler,
                         app.sessions,
                         SavedStateHandle(),
                     )

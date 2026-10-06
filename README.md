@@ -93,7 +93,7 @@ Node.js 26、JDK 17、Android SDK 36 / Build Tools 35.0.0 が必要です。`AND
 
 画面の選択・記録フォーカス・接続承認・端末追加の承認状態は SavedStateHandle を唯一の保存元とし、別の MutableStateFlow から書き戻す処理や鍵の手動再読み込みはありません。OS 権限は画面復帰時に確認します。Room の生成時と Firebase のバックグラウンドコールバックだけ同期 API との境界で待機し、通常の保存・読み込みは suspend 関数で扱います。[DataStore](https://developer.android.com/topic/libraries/architecture/datastore)、[SavedStateHandle](https://developer.android.com/topic/libraries/architecture/viewmodel/viewmodel-savedstate) の標準機能を使用します。
 
-起動、手動同期、ローカル保存、FCM のヒントは `SyncScheduler` から WorkManager に依頼します。即時要求は `APPEND_OR_REPLACE` の一意チェーン、定期同期はネットワーク接続を条件とする15分間隔のジョブです。手動同期も OS の実行判断に従うため、開始・配送の即時性は保証しません。独自の要求世代カウンターや共有 Deferred による実行管理はありません。Worker は Koin の Factory で生成し、起動用の標準 WorkManager initializer は Manifest から除外しています。
+起動、ローカル保存、FCM のヒントは `SyncScheduler` から WorkManager に依頼します。即時要求は `APPEND_OR_REPLACE` の一意チェーン、定期同期はネットワーク接続を条件とする15分間隔のジョブです。同期はすべて自動で開始し、開始・配送の即時性は OS の実行判断に従うため保証しません。独自の要求世代カウンターや共有 Deferred による実行管理はありません。Worker は Koin の Factory で生成し、起動用の標準 WorkManager initializer は Manifest から除外しています。
 
 Worker の永続入力は接続先と端末 ID です。実行前に現在の資格情報と照合し、同期・ログアウト・接続先変更を共有 Mutex で排他制御します。通信は OpenAPI の生成モデルを直接使い、JSON との変換は暗号化本文・保存データの境界に限定します。ページ全体とコマンドを検証してから Room の transaction で保存し、再送には保存済みの暗号文を使用します。401 は再ログイン、その他の不正データ・恒久的エラーは確認が必要な失敗として表示し、未送信データを保持します。通信障害・429・5xx・失効したコマンド claim は WorkManager の指数バックオフで再試行します。
 
@@ -101,9 +101,9 @@ FID 登録は起動・セッション開始時に Firebase SDK へ依頼しま�
 
 画面遷移は Navigation Compose の型付きルートを使用し、画面の選択を文字列のルートへ変換する処理はありません。HTTPS の App Links だけを受け付け、独自 scheme のログイン・接続リンクと旧形式アラームの取消処理は削除しました。
 
-一覧は Room の検索・絞り込み・並べ替えクエリと Paging 3.4.2 を使用します。本文と検索索引は同じ SQLCipher DB 内の transaction で保存します。検索は Unicode の大文字小文字を同一視した部分一致で、% や _ をワイルドカードとして扱いません。件数・TODO集計もDBで計算し、詳細や編集は対象IDだけを観測します。一覧のページは ViewModel の cachedIn で保持します。アラームの次回時刻・質問の期限・日付条件は購読開始時と毎分更新し、表示条件が変わった行だけ索引を更新します。Room の無効化通知と Paging の refresh key に再読込を任せ、時刻の更新で Pager を作り直しません。通知収集の検索・OSスナップショットとの照合と、競合一覧の抽出も Room のクエリを使います。[型付きNavigation](https://developer.android.com/guide/navigation/design/type-safety)、[Paging](https://developer.android.com/topic/libraries/architecture/paging/v3-overview) を利用しています。
+一覧は Room の検索・絞り込み・並べ替えクエリと Paging 3.4.2 を使用します。本文と検索索引は同じ SQLCipher DB 内の transaction で保存します。検索は Unicode の大文字小文字を同一視した部分一致で、% や _ をワイルドカードとして扱いません。件数・TODO集計もDBで計算し、詳細や編集は対象IDだけを観測します。一覧のページは ViewModel の cachedIn で保持します。アラームの次回時刻・質問の期限・日付条件は購読開始時と毎分更新し、表示条件が変わった行だけ索引を更新します。Room の無効化通知と Paging の refresh key に再読込を任せ、時刻の更新で Pager を作り直しません。通知収集の検索・OSスナップショットとの照合も Room のクエリを使います。[型付きNavigation](https://developer.android.com/guide/navigation/design/type-safety)、[Paging](https://developer.android.com/topic/libraries/architecture/paging/v3-overview) を利用しています。
 
-Room はスキーマ version 3（6テーブル）です。旧DBからの移行や破壊的な自動再作成は提供しません。Android の旧 MCP キュー、操作台帳、移行処理は削除しました。この構成は新規インストールを対象とし、旧アプリの DB・資格情報の移行は提供しません。旧アプリが入っている端末は、必要な鍵の復旧ファイルを保管してからアプリデータを初期化するか再インストールしてください。
+Room はスキーマ version 4（6テーブル）です。旧DBからの移行や破壊的な自動再作成は提供しません。Android の旧 MCP キュー、操作台帳、移行処理は削除しました。この構成は新規インストールを対象とし、旧アプリの DB・資格情報の移行は提供しません。旧アプリが入っている端末は、必要な鍵の復旧ファイルを保管してからアプリデータを初期化するか再インストールしてください。
 
 HTTP は `http/routes/` の機能別 Hono サブルーターを `app.route()` で組み立てます。ハンドラーはルートの直後に宣言し、入力を `c.req.valid('json')`、認証情報を型付き Context から取得します。入力の検証はValibot スキーマを直接受け取る公式ミドルウェアに集約します。業務処理には検証済み入力と認証情報を渡し、JSON 応答、HTML、Cookie、リダイレクトは Hono が扱います。実際の REST ハンドラーと OpenAPI の網羅性・再生成一致、Hono の型推論をサーバーテストで確認します。
 
@@ -170,12 +170,12 @@ Koin を Application 経由で参照するサービスの直接コンストラ�
 | `server/src/security/`, Android `crypto/` | Web Crypto / JCA / Android Keystore / Bouncy Castle / scure-base。所有者・接続先・操作・バージョンを認証するメタデータと、復旧・端末追加の鍵管理を記述する。 |
 | `server/src/schemas/`, `server/generate.ts`, Android `validation/` | Valibot、公式 JSON Schema 変換、Android JSON Schema validator、OpenAPI Generator、Node API。スキーマと正規化注釈、回答や署名の整合性などの業務ルールを記述する。 |
 | Android `network/`, `PushService.kt`, `SyncWorker.kt` | 生成 API、Ktor、Firebase、WorkManager。接続先と端末認証を結び付け、push の受信を暗号化同期に引き継ぐ。 |
-| Android `data/`, `sync/`, `SyncWorker.kt`, `auth/` | Room / SQLCipher / coroutines / WorkManager / Koin。オフライン変更・競合解決・端末操作とセッション境界を記述し、永続ジョブの実行・再試行・Worker の生成はフレームワークに任せる。 |
+| Android `data/`, `sync/`, `SyncWorker.kt`, `auth/` | Room / SQLCipher / coroutines / WorkManager / Koin。オフライン変更・競合の自動解決・端末操作とセッション境界を記述し、永続ジョブの実行・再試行・Worker の生成はフレームワークに任せる。 |
 | Android `ui/`, `MainActivity.kt` | Compose Material 3 / Navigation / SavedStateHandle / ViewModel / Lifecycle、Markwon、ZXing。画面の構成、表示文言、編集・回答・承認の操作を記述する。 |
 | Android `alarm/`, `Alarm*`, `Notice.kt`, `NotificationCollector.kt`, `ActionReceiver.kt`, `BootReceiver.kt`, `LocationCapture.kt` | AlarmManager / NotificationCompat / NotificationListenerService / LocationManager / AndroidX の framework API。優先度・繰り返し・スヌーズ、対象通知と端末操作を記述する。 |
 | テスト、Gradle / npm / Wrangler / CI / formatter 設定 | Vitest / Cloudflare test runtime / JUnit / AndroidX test / Compose test / Gradle / Biome / Spotless。アプリの回帰条件とビルド対象を指定する。 |
 
-同期には [Automerge](https://automerge.org/docs/hello/) も検討しましたが、本文の復号鍵をリクエスト時にだけ利用する設計と、ユーザーが明示的に競合を解決する現在の動作にも CAS が必要です。[Cloudflare Queues](https://developers.cloudflare.com/queues/reference/delivery-guarantees/) は少なくとも一度の配送を提供しますが、端末コマンドの配送・端末失効・レコード確定の原子性を代行しないため、D1 の条件付き更新を保持しています。これらは後方互換性を理由にした判断ではありません。
+同期には [Automerge](https://automerge.org/docs/hello/) も検討しましたが、本文の復号鍵をリクエスト時にだけ利用する設計と、更新日時が新しい内容を自動採用する競合解決にも CAS が必要です。[Cloudflare Queues](https://developers.cloudflare.com/queues/reference/delivery-guarantees/) は少なくとも一度の配送を提供しますが、端末コマンドの配送・端末失効・レコード確定の原子性を代行しないため、D1 の条件付き更新を保持しています。これらは後方互換性を理由にした判断ではありません。
 
 URL / 日付は両言語の標準 parser を使用し、その前後に接続先・許可 scheme・認証情報禁止などのアプリ方針を適用します。サーバーの正規化は Valibot の optional・object・strictObject・trim を使用します。Android は同じスキーマの注釈に従い、省略・null・Unicode の規則を適用します。鍵保管は [Android の推奨 API](https://developer.android.com/privacy-and-security/cryptography) と暗号化 DataStore を利用し、廃止された `security-crypto` には移行しません。
 
@@ -237,7 +237,7 @@ Googleログインは本人確認であり、データへのアクセス許可�
 
 配送コマンドの暗号化本文には対象端末IDを含めます。共有鍵を持つ別端末へサーバーが配送先を差し替えても、実行前の検証で拒否します。
 
-期待リビジョンによる競合検出と操作IDによる重複排除を維持します。再送は同じ操作ID・暗号文を使い、配送コマンドもレコードの更新と同時に保存します。端末は復号・内容検証・ローカル保存に成功したページだけ同期カーソルを進めます。MCPの二重実行はサーバーの操作台帳で防ぎます。端末は暗号化済みの配送コマンドを一度だけ実行します。
+期待リビジョンによる競合検出と操作IDによる重複排除を維持します。競合は端末が両者の `updated_at` を比較し、端末側が新しければ最新版へ再適用して同じ同期で再送、サーバー側が新しければサーバーの内容を採用して未送信編集を破棄します。再送は同じ操作ID・暗号文を使い、配送コマンドもレコードの更新と同時に保存します。端末は復号・内容検証・ローカル保存に成功したページだけ同期カーソルを進めます。MCPの二重実行はサーバーの操作台帳で防ぎます。端末は暗号化済みの配送コマンドを一度だけ実行します。
 
 通常の同期は、端末一覧・変更ページ・最終ページの配送コマンドを同じ`/api/sync`応答で取得します。変更もコマンドもない同期は1回の通信で済みます。配送のACKは実行後に別送します。ページとコマンドをすべて復号・検証してからローカル保存と実行へ進みます。端末一覧とclaimの分離APIは削除しました。OpenAPIと生成クライアントも同期APIへ統一しています。
 
@@ -247,7 +247,7 @@ Googleログインは本人確認であり、データへのアクセス許可�
 
 ### 30日間の保存期間
 
-通知は投稿から30日、完了TODOは完了から30日、削除済みTODOは削除から30日で本文を消去します。端末が同期して最新状態を取得した後、最大1時間に1回判定します。未送信の編集や未解決の競合は上書きしません。端末がオフラインでも、MCPアクセスで対象本文を復号した際には同じ保持期限を判定して消去します。OAuthトークンを保持しない定期処理は本文を復号しません。
+通知は投稿から30日、完了TODOは完了から30日、削除済みTODOは削除から30日で本文を消去します。端末が同期して最新状態を取得した後、最大1時間に1回判定します。未送信の編集は上書きしません。端末がオフラインでも、MCPアクセスで対象本文を復号した際には同じ保持期限を判定して消去します。OAuthトークンを保持しない定期処理は本文を復号しません。
 
 対象レコードはタイトル・本文・メモ・URL・アプリ名・通知キーを含まない暗号化済みの削除情報へ置き換え、そのレコードの過去の暗号文をD1の変更履歴から消去します。削除情報と古い操作のID・ハッシュは残し、長期オフライン端末の再送による復活と二重実行を防ぎます。他端末で受信した際も、古い本文や未送信編集を削除情報に置き換えます。サーバーの操作台帳に対象レコードの返却結果がある場合も暗号文を消去し、重複実行防止の情報を保持します。削除済みデータの復元には対応しません。
 
@@ -267,6 +267,6 @@ MCP は 2026-07-28 のみ対応します。issuer は PUBLIC_ORIGIN、認可は 
 
 ## 主な機能
 
-TODO の期限・優先度・リンク、メモ、通知の取得と送信、質問への回答、レポート、アラームに対応します。競合は端末で「端末の内容を送信」「サーバーを採用」から解決できます。アラームは一度・毎日・毎週、音・振動、停止とスヌーズを設定できます。バックグラウンド動作やロック画面表示は端末の OS 権限と設定に依存します。
+TODO の期限・優先度・リンク、メモ、通知の取得と送信、質問への回答、レポート、アラームに対応します。競合は更新日時が新しい内容を自動採用し、ユーザー操作を必要としません。アラームは一度・毎日・毎週、音・振動、停止とスヌーズを設定できます。バックグラウンド動作やロック画面表示は端末の OS 権限と設定に依存します。
 
 設定の詳細は [Cloudflare の GitHub 連携](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)、[シークレット](https://developers.cloudflare.com/workers/configuration/secrets/)、[Android アプリ署名](https://developer.android.com/studio/publish/app-signing) を参照してください。

@@ -35,7 +35,6 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
         check(!RetentionPolicy.purged(old)) { "record_retired" }
         val pending = dao.pending(key)
         check(!requireClean || pending == null) { "revision_conflict" }
-        check(pending?.conflictJson == null) { "revision_conflict" }
         val data =
             ContentValidation.parse(
                 kind,
@@ -326,9 +325,7 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
                     )
                     if (prior != null) dao.put(prior.copy(serverVersion = version))
                 } else if (version > pending.baseVersion) {
-                    dao.putPending(
-                        pending.copy(conflictJson = data.toString(), conflictVersion = version)
-                    )
+                    autoResolve(pending, version, data)
                 }
             } else {
                 dao.put(LocalRecord(key, kind, id, data.toString(), version))
@@ -336,48 +333,28 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
         }
     }
 
-    suspend fun resolve(pending: PendingMutation, useLocal: Boolean) = db.withTransaction {
-        check(vault.ready() && dao.pending(pending.recordKey)?.operationId == pending.operationId) {
-            "login_and_key_required"
-        }
-        if (useLocal) {
-            ContentValidation.parse(
-                pending.kind,
-                KeyCrypto.json.parseToJsonElement(pending.json).jsonObject,
+    /**
+     * Called inside a sync transaction when the server rejected a stale mutation or sent a newer
+     * version. The newest edit wins; equal or missing timestamps keep the server copy.
+     */
+    internal suspend fun autoResolve(pending: PendingMutation, version: Long, data: JsonObject?) {
+        val local = KeyCrypto.json.parseToJsonElement(pending.json).jsonObject
+        if (data != null && local.long("updated_at") <= data.long("updated_at")) {
+            dao.put(
+                LocalRecord(pending.recordKey, pending.kind, pending.id, data.toString(), version)
             )
+            dao.removePendingKey(pending.recordKey)
+            if (pending.kind == "question") dao.removeAnswer(pending.id)
+        } else {
+            // Keep the local edit, rebase it on the newest version and let the sync loop resend.
             dao.putPending(
                 pending.copy(
                     operationId = UUID.randomUUID().toString(),
-                    baseVersion = pending.conflictVersion!!,
-                    conflictJson = null,
-                    conflictVersion = null,
+                    baseVersion = version,
                     envelopeJson = null,
                 )
             )
-            dao.get(pending.recordKey)?.let {
-                dao.put(it.copy(serverVersion = pending.conflictVersion))
-            }
-        } else {
-            if (pending.conflictVersion == 0L) {
-                dao.removeRecord(pending.recordKey)
-            } else {
-                val data =
-                    ContentValidation.parse(
-                        pending.kind,
-                        KeyCrypto.json.parseToJsonElement(pending.conflictJson!!).jsonObject,
-                    )
-                dao.put(
-                    LocalRecord(
-                        pending.recordKey,
-                        pending.kind,
-                        pending.id,
-                        data.toString(),
-                        pending.conflictVersion!!,
-                    )
-                )
-            }
-            dao.removePendingKey(pending.recordKey)
-            if (pending.kind == "question") dao.removeAnswer(pending.id)
+            dao.get(pending.recordKey)?.let { dao.put(it.copy(serverVersion = version)) }
         }
     }
 
@@ -390,7 +367,7 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
         var count = 0
         for (kind in listOf("notification", "task")) {
             for (row in dao.list(kind)) {
-                // Never overwrite an unsent edit or unresolved conflict. Check only
+                // Never overwrite an unsent edit. Check only
                 // after downloading the current server state to avoid stale expiry.
                 if (
                     row.serverVersion == 0L ||

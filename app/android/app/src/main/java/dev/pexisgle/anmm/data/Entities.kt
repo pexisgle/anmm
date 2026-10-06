@@ -19,8 +19,6 @@ data class PendingMutation(
     val operationId: String,
     val json: String,
     val baseVersion: Long,
-    val conflictJson: String? = null,
-    val conflictVersion: Long? = null,
     @ColumnInfo(defaultValue = "'[]'") val commandsJson: String = "[]",
     val envelopeJson: String? = null,
 )

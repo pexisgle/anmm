@@ -181,6 +181,34 @@ class SyncSafetyTest {
         put("current", current)
     }
 
+    private fun sealedRecord(
+        client: Client,
+        kind: String,
+        id: String,
+        version: Long,
+        data: JsonObject,
+    ): JsonObject = buildJsonObject {
+        val state = client.vault.readBlocking()
+        val operationId = UUID.randomUUID().toString()
+        put("kind", kind)
+        put("id", id)
+        put("version", version)
+        put("mutation_id", operationId)
+        put(
+            "envelope",
+            KeyCrypto.seal(
+                client.vault.requireKeyBlocking(),
+                state.expectedKeyId!!,
+                state.ownerId!!,
+                kind,
+                id,
+                version,
+                operationId,
+                data,
+            ),
+        )
+    }
+
     private fun page(
         cursor: Long,
         items: List<JsonObject>,
@@ -356,38 +384,61 @@ class SyncSafetyTest {
         }
 
     @Test
-    fun independentDeviceVaultsDecryptAccountRecordsResolveOfflineCasAndRetryExactlyAfterReopen():
-        Unit = runBlocking {
-        assertNotEquals(first.deviceId, second.deviceId)
-        assertNotEquals(first.name, second.name)
-        assertNotEquals(
-            first.vault.readBlocking().deviceToken,
-            second.vault.readBlocking().deviceToken,
-        )
-        assertNotEquals(
-            first.vault.readBlocking().databaseKey,
-            second.vault.readBlocking().databaseKey,
-        )
-        assertEquals(first.vault.bundleBlocking(), second.vault.bundleBlocking())
-        assertArrayEquals(
-            first.vault.requireKeyBlocking(),
-            testVault(second.context).requireKeyBlocking(),
-        )
+    fun independentDeviceVaultsDecryptAccountRecordsWithoutSharingDatabaseKeys(): Unit =
+        runBlocking {
+            assertNotEquals(first.deviceId, second.deviceId)
+            assertNotEquals(first.name, second.name)
+            assertNotEquals(
+                first.vault.readBlocking().deviceToken,
+                second.vault.readBlocking().deviceToken,
+            )
+            assertNotEquals(
+                first.vault.readBlocking().databaseKey,
+                second.vault.readBlocking().databaseKey,
+            )
+            assertEquals(first.vault.bundleBlocking(), second.vault.bundleBlocking())
+            assertArrayEquals(
+                first.vault.requireKeyBlocking(),
+                testVault(second.context).requireKeyBlocking(),
+            )
+            val task =
+                first.repo.edit(
+                    "task",
+                    fields =
+                        fields(
+                            "title" to JsonPrimitive("shared private task"),
+                            "url" to JsonPrimitive("https://example.com/private-task"),
+                        ),
+                )
+            val (createSent, create) = prepare(first, task)
+            reopen(first)
+            assertEquals(
+                create.toString(),
+                first.repo.jsonMutation(first.repo.dao.pending(task.recordKey)!!).toString(),
+            )
+            val initial = record(create)
+            app.sync.applyJsonPage(
+                page(1, listOf(sequence(initial, 1)), listOf(accepted(initial))),
+                listOf(createSent),
+                0,
+            )
+            select(second)
+            app.sync.applyJsonPage(page(1, listOf(sequence(initial, 1))), emptyList(), 0)
+            assertEquals(
+                "https://example.com/private-task",
+                second.repo.parsed(second.repo.dao.get(task.recordKey)!!).string("url"),
+            )
+            assertEquals(1L, second.repo.dao.get(task.recordKey)!!.serverVersion)
+        }
+
+    @Test
+    fun offlineEditOlderThanTheServerCopyIsReplacedAutomatically(): Unit = runBlocking {
         val task =
             first.repo.edit(
                 "task",
-                fields =
-                    fields(
-                        "title" to JsonPrimitive("shared private task"),
-                        "url" to JsonPrimitive("https://example.com/private-task"),
-                    ),
+                fields = fields("title" to JsonPrimitive("server wins task")),
             )
         val (createSent, create) = prepare(first, task)
-        reopen(first)
-        assertEquals(
-            create.toString(),
-            first.repo.jsonMutation(first.repo.dao.pending(task.recordKey)!!).toString(),
-        )
         val initial = record(create)
         app.sync.applyJsonPage(
             page(1, listOf(sequence(initial, 1)), listOf(accepted(initial))),
@@ -396,20 +447,11 @@ class SyncSafetyTest {
         )
         select(second)
         app.sync.applyJsonPage(page(1, listOf(sequence(initial, 1))), emptyList(), 0)
-        assertEquals(
-            "https://example.com/private-task",
-            second.repo.parsed(second.repo.dao.get(task.recordKey)!!).string("url"),
-        )
-        assertEquals(1L, second.repo.dao.get(task.recordKey)!!.serverVersion)
 
-        second.repo.edit(
-            "task",
-            task.id,
-            fields("notes" to JsonPrimitive("second device offline notes")),
-        )
-        val (offlineSent, offline) = prepare(second, second.repo.dao.get(task.recordKey)!!)
+        second.repo.edit("task", task.id, fields("notes" to JsonPrimitive("offline stale")))
+        val (offlineSent, _) = prepare(second, second.repo.dao.get(task.recordKey)!!)
         select(first)
-        first.repo.edit("task", task.id, fields("notes" to JsonPrimitive("first device won CAS")))
+        first.repo.edit("task", task.id, fields("notes" to JsonPrimitive("server newer")))
         val (winnerSent, winner) = prepare(first, first.repo.dao.get(task.recordKey)!!)
         val current = record(winner)
         app.sync.applyJsonPage(
@@ -427,57 +469,102 @@ class SyncSafetyTest {
             listOf(offlineSent),
             1,
         )
-        val conflict = second.repo.dao.pending(task.recordKey)!!
-        assertEquals(2L, conflict.conflictVersion)
-        assertEquals(1L, conflict.baseVersion)
+        assertNull(second.repo.dao.pending(task.recordKey))
         assertEquals(
-            "first device won CAS",
-            KeyCrypto.json.parseToJsonElement(conflict.conflictJson!!).jsonObject.string("notes"),
-        )
-        assertEquals(
-            "second device offline notes",
+            "server newer",
             second.repo.parsed(second.repo.dao.get(task.recordKey)!!).string("notes"),
         )
-        assertEquals(offlineSent.commandsJson, conflict.commandsJson)
-        second.repo.resolve(conflict, useLocal = true)
-        val resolved = second.repo.dao.pending(task.recordKey)!!
-        assertEquals(2L, resolved.baseVersion)
-        assertNotEquals(offlineSent.operationId, resolved.operationId)
-        assertNull(resolved.conflictJson)
-        assertNull(resolved.envelopeJson)
-        assertEquals(offlineSent.commandsJson, resolved.commandsJson)
-        val retry = second.repo.jsonMutation(resolved)
-        val persisted = second.repo.dao.pending(task.recordKey)!!
-        assertEquals(retry["envelope"]!!.toString(), persisted.envelopeJson)
-        assertEquals(retry.toString(), second.repo.jsonMutation(persisted).toString())
-        assertNotEquals(offline["envelope"], retry["envelope"])
-        reopen(second)
-        val restored = second.repo.dao.pending(task.recordKey)!!
-        val afterRestart = second.repo.jsonMutation(restored)
-        assertEquals(retry.toString(), afterRestart.toString())
-        assertEquals(retry.string("mutation_id"), afterRestart.string("mutation_id"))
-        assertEquals(
-            retry["envelope"]!!.jsonObject.string("nonce"),
-            afterRestart["envelope"]!!.jsonObject.string("nonce"),
-        )
-        assertEquals(retry["commands"], afterRestart["commands"])
-        val resolvedRecord = record(afterRestart)
-        app.sync.applyJsonPage(
-            page(3, listOf(sequence(resolvedRecord, 3)), listOf(accepted(resolvedRecord))),
-            listOf(restored),
-            2,
-        )
-        assertNull(second.repo.dao.pending(task.recordKey))
-        assertEquals("3", second.repo.dao.meta("cursor"))
-        select(first)
-        app.sync.applyJsonPage(page(3, listOf(sequence(resolvedRecord, 3))), emptyList(), 2)
-        for (client in clients) {
-            val row = client.repo.dao.get(task.recordKey)!!
-            assertEquals(3L, row.serverVersion)
-            assertEquals("second device offline notes", client.repo.parsed(row).string("notes"))
-            assertEquals("https://example.com/private-task", client.repo.parsed(row).string("url"))
-        }
+        assertEquals(2L, second.repo.dao.get(task.recordKey)!!.serverVersion)
+        assertEquals("2", second.repo.dao.meta("cursor"))
     }
+
+    @Test
+    fun offlineEditNewerThanTheServerCopyIsRebasedAndRetriedExactlyAfterReopen(): Unit =
+        runBlocking {
+            val task =
+                first.repo.edit(
+                    "task",
+                    fields = fields("title" to JsonPrimitive("rebased task")),
+                )
+            val (createSent, create) = prepare(first, task)
+            val initial = record(create)
+            app.sync.applyJsonPage(
+                page(1, listOf(sequence(initial, 1)), listOf(accepted(initial))),
+                listOf(createSent),
+                0,
+            )
+            select(second)
+            app.sync.applyJsonPage(page(1, listOf(sequence(initial, 1))), emptyList(), 0)
+
+            second.repo.edit("task", task.id, fields("notes" to JsonPrimitive("offline newer")))
+            val (offlineSent, offline) = prepare(second, second.repo.dao.get(task.recordKey)!!)
+            val local = second.repo.parsed(second.repo.dao.get(task.recordKey)!!)
+            val current =
+                sealedRecord(
+                    first,
+                    "task",
+                    task.id,
+                    2,
+                    local.with(
+                        "notes" to JsonPrimitive("server older"),
+                        "updated_at" to JsonPrimitive(local.long("updated_at") - 1000),
+                    ),
+                )
+            select(first)
+            app.sync.applyJsonPage(page(2, listOf(sequence(current, 2))), emptyList(), 1)
+            select(second)
+            app.sync.applyJsonPage(
+                page(
+                    2,
+                    listOf(sequence(current, 2)),
+                    conflicts = listOf(conflict(offlineSent, current)),
+                ),
+                listOf(offlineSent),
+                1,
+            )
+            val rebased = second.repo.dao.pending(task.recordKey)!!
+            assertEquals(2L, rebased.baseVersion)
+            assertNotEquals(offlineSent.operationId, rebased.operationId)
+            assertNull(rebased.envelopeJson)
+            assertEquals(offlineSent.commandsJson, rebased.commandsJson)
+            assertEquals(
+                "offline newer",
+                second.repo.parsed(second.repo.dao.get(task.recordKey)!!).string("notes"),
+            )
+            assertEquals(2L, second.repo.dao.get(task.recordKey)!!.serverVersion)
+            // The retry stays byte-identical after a restart and reuses its persisted envelope.
+            val retry = second.repo.jsonMutation(rebased)
+            val persisted = second.repo.dao.pending(task.recordKey)!!
+            assertEquals(retry["envelope"]!!.toString(), persisted.envelopeJson)
+            assertEquals(retry.toString(), second.repo.jsonMutation(persisted).toString())
+            assertNotEquals(offline["envelope"], retry["envelope"])
+            reopen(second)
+            val restored = second.repo.dao.pending(task.recordKey)!!
+            val afterRestart = second.repo.jsonMutation(restored)
+            assertEquals(retry.toString(), afterRestart.toString())
+            assertEquals(retry.string("mutation_id"), afterRestart.string("mutation_id"))
+            assertEquals(
+                retry["envelope"]!!.jsonObject.string("nonce"),
+                afterRestart["envelope"]!!.jsonObject.string("nonce"),
+            )
+            assertEquals(retry["commands"], afterRestart["commands"])
+            val acceptedRecord = record(afterRestart)
+            app.sync.applyJsonPage(
+                page(3, listOf(sequence(acceptedRecord, 3)), listOf(accepted(acceptedRecord))),
+                listOf(restored),
+                2,
+            )
+            assertNull(second.repo.dao.pending(task.recordKey))
+            assertEquals("3", second.repo.dao.meta("cursor"))
+            select(first)
+            app.sync.applyJsonPage(page(3, listOf(sequence(acceptedRecord, 3))), emptyList(), 2)
+            for (client in clients) {
+                val row = client.repo.dao.get(task.recordKey)!!
+                assertEquals(3L, row.serverVersion)
+                assertEquals("offline newer", client.repo.parsed(row).string("notes"))
+                assertEquals("rebased task", client.repo.parsed(row).string("title"))
+            }
+        }
 
     @Test
     fun manyOfflineEditsCoalesceRefreshPerDeviceWithoutChangingSealedCommands(): Unit =

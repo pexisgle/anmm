@@ -246,7 +246,6 @@ class MainActivity : ComponentActivity() {
             }
         } else {
             val pendingRecords by model.pendingRecords.collectAsStateWithLifecycle()
-            val conflicts by model.conflicts.collectAsStateWithLifecycle()
             val answers by model.answers.collectAsStateWithLifecycle()
             val counts by
                 remember(account?.deviceId) {
@@ -283,7 +282,6 @@ class MainActivity : ComponentActivity() {
                     model.navigate(it)
                     model.focusRecord(null)
                 },
-                onSync = model::synchronize,
             ) {
                 NavHost(navigator, startDestination = ScreenRoute.Task) {
                     screenDestinations { screen ->
@@ -292,7 +290,6 @@ class MainActivity : ComponentActivity() {
                                 app,
                                 model,
                                 revision,
-                                conflicts,
                                 ::changeServer,
                                 permissions::launch,
                                 onScan = {

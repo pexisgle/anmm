@@ -11,6 +11,7 @@ import dev.pexisgle.anmm.data.LocalDatabase
 import dev.pexisgle.anmm.data.LocalRecord
 import dev.pexisgle.anmm.data.PendingMutation
 import dev.pexisgle.anmm.data.Repository
+import dev.pexisgle.anmm.data.long
 import dev.pexisgle.anmm.data.string
 import dev.pexisgle.anmm.data.with
 import dev.pexisgle.anmm.network.serverOrigin
@@ -119,12 +120,13 @@ class StorageTest {
     }
 
     @Test
-    fun retryConcurrentEditConflictAndDeletion() = runBlocking {
+    fun autoResolveConcurrentEditKeepsNewestAndAdoptsDeletion() = runBlocking {
         login()
         val repo = Repository(db, vault)
         val row = repo.edit("memo", fields = buildJsonObject { put("body", "first") })
         val sent = db.dao().pending(row.recordKey)!!
         repo.edit("memo", row.id, buildJsonObject { put("body", "edited while in flight") })
+        val local = repo.parsed(db.dao().get(row.recordKey)!!)
         fun remoteRecord(
             version: Long,
             data: JsonObject,
@@ -161,23 +163,44 @@ class StorageTest {
             "edited while in flight",
             repo.parsed(db.dao().get(row.recordKey)!!).string("body"),
         )
-        val newData =
+        // An older server copy loses: the device edit is rebased on the new version.
+        val inFlight = db.dao().pending(row.recordKey)!!
+        val older =
             KeyCrypto.json
                 .parseToJsonElement(sent.json)
                 .jsonObject
-                .with("body" to JsonPrimitive("server changed"))
-        val remoteNew = remoteRecord(2, newData)
-        repo.merge(remoteNew)
-        assertEquals(2L, db.dao().pending(row.recordKey)!!.conflictVersion)
-        repo.resolve(db.dao().pending(row.recordKey)!!, false)
+                .with(
+                    "body" to JsonPrimitive("server older"),
+                    "updated_at" to JsonPrimitive(local.long("updated_at") - 1000),
+                )
+        repo.merge(remoteRecord(2, older))
+        val rebased = db.dao().pending(row.recordKey)!!
+        assertEquals(2L, rebased.baseVersion)
+        assertNotEquals(inFlight.operationId, rebased.operationId)
+        assertEquals(
+            "edited while in flight",
+            repo.parsed(db.dao().get(row.recordKey)!!).string("body"),
+        )
+        assertEquals(2L, db.dao().get(row.recordKey)!!.serverVersion)
+        // A newer server copy wins: the stale device edit is discarded.
+        val newer =
+            KeyCrypto.json
+                .parseToJsonElement(sent.json)
+                .jsonObject
+                .with(
+                    "body" to JsonPrimitive("server changed"),
+                    "updated_at" to JsonPrimitive(local.long("updated_at") + 1000),
+                )
+        repo.merge(remoteRecord(3, newer))
         assertNull(db.dao().pending(row.recordKey))
         assertEquals("server changed", repo.parsed(db.dao().get(row.recordKey)!!).string("body"))
-        val deleted =
-            remoteRecord(3, newData.with("deleted_at" to JsonPrimitive(System.currentTimeMillis())))
-        repo.merge(deleted)
+        assertEquals(3L, db.dao().get(row.recordKey)!!.serverVersion)
+        // A deletion is newer still, and stale copies never roll the record back.
+        val deleted = newer.with("deleted_at" to JsonPrimitive(System.currentTimeMillis()))
+        repo.merge(remoteRecord(4, deleted))
         assertNotEquals(JsonNull, repo.parsed(db.dao().get(row.recordKey)!!)["deleted_at"])
         repo.merge(remote)
-        assertEquals(3L, db.dao().get(row.recordKey)!!.serverVersion)
+        assertEquals(4L, db.dao().get(row.recordKey)!!.serverVersion)
     }
 
     @Test

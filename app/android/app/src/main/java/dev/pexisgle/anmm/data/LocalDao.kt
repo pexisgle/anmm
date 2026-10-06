@@ -172,11 +172,7 @@ AND (i.kind != 'question' OR i.targetDeviceId IS NULL OR i.targetDeviceId = :dev
     @Query("SELECT * FROM outbox WHERE operationId=:id")
     suspend fun pendingOperation(id: String): PendingMutation?
 
-    @Query("SELECT * FROM outbox WHERE conflictJson IS NULL LIMIT 50")
-    suspend fun pendingBatch(): List<PendingMutation>
-
-    @Query("SELECT * FROM outbox WHERE conflictJson IS NOT NULL")
-    fun conflicts(): Flow<List<PendingMutation>>
+    @Query("SELECT * FROM outbox LIMIT 50") suspend fun pendingBatch(): List<PendingMutation>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putPending(row: PendingMutation)
 

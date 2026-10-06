@@ -9,7 +9,6 @@ import dev.pexisgle.anmm.crypto.KeyCrypto
 import dev.pexisgle.anmm.crypto.KeyVault
 import dev.pexisgle.anmm.crypto.PairingCode
 import dev.pexisgle.anmm.data.LocalRecord
-import dev.pexisgle.anmm.data.PendingMutation
 import dev.pexisgle.anmm.data.Repository
 import dev.pexisgle.anmm.generated.models.ApproveConnection
 import dev.pexisgle.anmm.generated.models.Connection
@@ -18,7 +17,6 @@ import dev.pexisgle.anmm.network.Api
 import dev.pexisgle.anmm.network.ApiError
 import dev.pexisgle.anmm.network.sameServer
 import dev.pexisgle.anmm.network.serverOrigin
-import dev.pexisgle.anmm.sync.SyncScheduler
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +45,6 @@ class MainViewModel(
     private val vault: KeyVault,
     private val auth: AuthController,
     private val api: Api,
-    private val scheduler: SyncScheduler,
     private val sessions: SessionController,
     private val saved: SavedStateHandle,
 ) : ViewModel() {
@@ -63,10 +60,6 @@ class MainViewModel(
                 SharingStarted.WhileSubscribed(5_000),
                 emptySet(),
             )
-    val conflicts =
-        repository.dao
-            .conflicts()
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val answers =
         repository.dao
             .observeAnswers()
@@ -198,8 +191,6 @@ class MainViewModel(
         showMessage("接続先を変更しました")
     }
 
-    fun synchronize() = launch { withContext(Dispatchers.IO) { scheduler.request() } }
-
     fun initialize() = accountAction {
         auth.initialize()
         sessions.startConnection()
@@ -229,10 +220,6 @@ class MainViewModel(
 
     fun setLocationEnabled(enabled: Boolean) = launch {
         sessions.setLocationEnabled(enabled)
-    }
-
-    fun resolveConflict(conflict: PendingMutation, useLocal: Boolean) = launch {
-        sessions.resolveConflict(conflict, useLocal)
     }
 
     fun dismissNotification(row: LocalRecord) = launch {

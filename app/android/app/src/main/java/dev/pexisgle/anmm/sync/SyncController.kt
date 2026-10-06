@@ -247,7 +247,8 @@ class SyncController(
         require(result.cursor == previous && (!result.hasMore || items.isNotEmpty())) {
             "invalid_sync_response"
         }
-        // Records, acknowledgements, conflicts, device IDs and cursor commit together.
+        // Records, acknowledgements, automatic conflict resolution, device IDs and cursor commit
+        // together.
         repo.db.withTransaction {
             check(vault.ready()) { "login_and_key_required" }
             if (devices != null) {
@@ -279,11 +280,10 @@ class SyncController(
                     continue
                 }
                 val latest = dao.pending(pending.recordKey) ?: continue
-                dao.putPending(
-                    latest.copy(
-                        conflictJson = record?.get("data")?.toString() ?: "{}",
-                        conflictVersion = record?.long("version") ?: 0,
-                    )
+                repo.autoResolve(
+                    latest,
+                    record?.long("version") ?: 0,
+                    record?.get("data")?.jsonObject,
                 )
             }
             for (item in items) repo.mergeDecrypted(item)

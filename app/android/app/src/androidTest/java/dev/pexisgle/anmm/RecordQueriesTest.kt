@@ -357,22 +357,15 @@ class RecordQueriesTest {
     }
 
     @Test
-    fun conflictsObserveOnlyUnresolvedMutationsAsTheyChange(): Unit = runBlocking {
-        val normal = PendingMutation("memo:normal", "memo", "normal", "op-normal", "{}", 0)
-        val conflict =
-            PendingMutation("memo:conflict", "memo", "conflict", "op-conflict", "{}", 1, "{}", 2)
-        dao.putPending(normal)
-        val changed =
-            async(start = CoroutineStart.UNDISPATCHED) {
-                withTimeout(5000) { dao.conflicts().first { it.isNotEmpty() } }
-            }
-        dao.putPending(conflict)
-        assertEquals(listOf(conflict), changed.await())
-        dao.putPending(conflict.copy(conflictJson = null, conflictVersion = null))
-        assertTrue(dao.conflicts().first().isEmpty())
+    fun pendingBatchAndObserversIncludeEveryMutation(): Unit = runBlocking {
+        val first = PendingMutation("memo:one", "memo", "one", "op-one", "{}", 0)
+        val second = PendingMutation("memo:two", "memo", "two", "op-two", "{}", 1)
+        dao.putPending(first)
+        dao.putPending(second)
+        assertEquals(setOf(first, second), dao.pendingBatch().toSet())
         assertEquals(2, dao.observeOutbox().first().size)
         assertEquals(
-            setOf("memo:normal", "memo:conflict"),
+            setOf("memo:one", "memo:two"),
             dao.observePendingKeys().first().toSet(),
         )
     }

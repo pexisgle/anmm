@@ -162,7 +162,6 @@ class RichUiTest {
                     mapOf("task" to 2),
                     remember { SnackbarHostState() },
                     {},
-                    {},
                 ) {
                     TestRecordsScreen(
                         database,
@@ -384,7 +383,6 @@ class RichUiTest {
                     emptyMap(),
                     remember { SnackbarHostState() },
                     { destination = it },
-                    {},
                 ) {
                     TestRecordsScreen(
                         database,
@@ -466,7 +464,6 @@ class RichUiTest {
                     emptyMap(),
                     remember { SnackbarHostState() },
                     { destination = it },
-                    {},
                 ) {
                     TestRecordsScreen(
                         database,

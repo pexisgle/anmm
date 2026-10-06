@@ -12,7 +12,6 @@ import dev.pexisgle.anmm.data.LocalDatabase
 import dev.pexisgle.anmm.data.Repository
 import dev.pexisgle.anmm.generated.models.Connection
 import dev.pexisgle.anmm.network.Api
-import dev.pexisgle.anmm.sync.SyncScheduler
 import dev.pexisgle.anmm.ui.MainViewModel
 import io.ktor.client.engine.mock.*
 import io.ktor.http.*
@@ -127,7 +126,6 @@ class ConnectionFlowTest {
                     vault,
                     app.auth,
                     api,
-                    SyncScheduler(app, vault, app.state),
                     app.sessions,
                     saved,
                 )

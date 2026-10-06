@@ -107,7 +107,6 @@ fun AnmmShell(
     counts: Map<String, Int>,
     snackbar: SnackbarHostState,
     onNavigate: (Destination) -> Unit,
-    onSync: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -153,13 +152,6 @@ fun AnmmShell(
                         }
                     },
                     actions = {
-                        IconButton(onClick = onSync, enabled = status != "同期中") {
-                            if (status == "同期中") {
-                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Filled.Sync, "今すぐ同期")
-                            }
-                        }
                         IconButton(onClick = { onNavigate(Destination.SETTINGS) }) {
                             Icon(Icons.Filled.Settings, "設定を開く")
                         }

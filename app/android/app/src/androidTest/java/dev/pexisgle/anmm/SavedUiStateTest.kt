@@ -14,7 +14,6 @@ import dev.pexisgle.anmm.data.LocalDatabase
 import dev.pexisgle.anmm.data.Repository
 import dev.pexisgle.anmm.generated.models.Connection
 import dev.pexisgle.anmm.network.Api
-import dev.pexisgle.anmm.sync.SyncScheduler
 import dev.pexisgle.anmm.ui.Destination
 import dev.pexisgle.anmm.ui.MainViewModel
 import java.io.File
@@ -68,7 +67,6 @@ class SavedUiStateTest {
                 vault,
                 app.auth,
                 api,
-                SyncScheduler(app, vault, app.state),
                 app.sessions,
                 saved,
             )

@@ -29,20 +29,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pexisgle.anmm.AnmmApplication
 import dev.pexisgle.anmm.BuildConfig
 import dev.pexisgle.anmm.Notice
-import dev.pexisgle.anmm.crypto.KeyCrypto
 import dev.pexisgle.anmm.data.LocalStores
-import dev.pexisgle.anmm.data.PendingMutation
-import dev.pexisgle.anmm.data.string
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.*
 
 @Composable
 internal fun SettingsPanel(
     app: AnmmApplication,
     model: MainViewModel,
     revision: Int,
-    conflicts: List<PendingMutation>,
     onChangeServer: (String) -> Unit,
     onRequestPermissions: (Array<String>) -> Unit,
     onScan: () -> Unit,
@@ -103,13 +98,11 @@ internal fun SettingsPanel(
         SectionCard("同期") {
             StatusPill(status, Icons.Filled.Sync)
             Text(realtime, style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(
-                enabled = !busy,
-                onClick = { model.synchronize() },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text("今すぐ同期")
-            }
+            Text(
+                "変更の保存・通知の受信・15分ごとの定期実行で自動的に同期します。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         SectionCard(
             "ChatGPTとの接続",
@@ -241,37 +234,6 @@ internal fun SettingsPanel(
                 Text("端末のアプリ設定を開く")
             }
         }
-        if (conflicts.isNotEmpty()) {
-            SectionCard("同期の競合 ${conflicts.size}件", "端末とChatGPTの両方で更新されています。残す内容を選んでください。") {
-                conflicts.forEach { conflict ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            Destination.from(conflict.kind).title,
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text("端末: ${contentPreview(conflict.json)}")
-                        Text("サーバー: ${contentPreview(conflict.conflictJson ?: "{}")}")
-                        Row {
-                            TextButton(
-                                onClick = {
-                                    model.resolveConflict(conflict, true)
-                                }
-                            ) {
-                                Text("端末を採用")
-                            }
-                            TextButton(
-                                onClick = {
-                                    model.resolveConflict(conflict, false)
-                                }
-                            ) {
-                                Text("サーバーを採用")
-                            }
-                        }
-                    }
-                    HorizontalDivider()
-                }
-            }
-        }
         Text(
             BuildConfig.VERSION_NAME,
             style = MaterialTheme.typography.labelSmall,
@@ -332,12 +294,3 @@ private fun PermissionRow(title: String, enabled: Boolean, onClick: () -> Unit) 
         TextButton(onClick = onClick) { Text(if (enabled) "変更" else "設定") }
     }
 }
-
-private fun contentPreview(json: String): String =
-    runCatching {
-            val value = KeyCrypto.json.parseToJsonElement(json).jsonObject
-            listOf("title", "body", "label", "prompt")
-                .firstNotNullOfOrNull { value.string(it).takeIf { it.isNotBlank() } }
-                ?.take(240) ?: "記録の状態が更新されています"
-        }
-        .getOrDefault("記録の状態が更新されています")

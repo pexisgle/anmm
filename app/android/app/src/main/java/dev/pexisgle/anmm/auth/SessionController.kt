@@ -137,15 +137,6 @@ class SessionController(private val app: AnmmApplication) {
             }
         }
 
-    suspend fun resolveConflict(conflict: PendingMutation, useLocal: Boolean) =
-        withContext(Dispatchers.IO) {
-            app.repository.resolve(conflict, useLocal)
-            Notice.refresh(app)
-            if (useLocal) {
-                app.scheduler.request()
-            }
-        }
-
     suspend fun dismissNotification(row: LocalRecord) =
         withContext(Dispatchers.IO) {
             Notice.dismiss(app, row)
