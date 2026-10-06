@@ -12,7 +12,7 @@ import * as v from 'valibot';
 import { connections, db } from '../data/db';
 import type { HttpEnv } from '../http/context';
 import { escapeHtml, page } from '../http/page';
-import { HttpError, type McpProps, origin } from '../platform/types';
+import { HttpError, type McpProps, origin, SCOPES } from '../platform/types';
 import { random } from '../security/crypto';
 import {
     browserIdentity,
@@ -26,6 +26,14 @@ import { type GoogleState, googleAuthorizationUrl, googleIdentity } from './goog
 import { authenticateMcpKey, getAuthorizationServer } from './provider';
 
 export type { AuthRequest };
+
+const scopeLabels: Record<string, string> = {
+    mcp: 'ChatGPTとの接続',
+    'anmm:read': '通知・TODO・メモなどを読み取る',
+    'anmm:write': 'TODO・メモなどを作成・更新し、端末への操作を要求する',
+    'fcm:send': '端末へ通知を送信する',
+    offline_access: 'ログインの有効期限後も接続を継続する',
+};
 
 async function respond(c: Context<HttpEnv>, action: () => Promise<Response>) {
     try {
@@ -57,12 +65,18 @@ export function authorize(c: Context<HttpEnv>) {
         )
             throw new HttpError(400, 'invalid_oauth_request');
         const details = await oauth.describeConsent(request);
+        // Some MCP clients request only the transport scope. Offer application
+        // permissions here so both browser consent and signed device approval
+        // cover them; never add permissions after the user has approved.
+        const consentScopes = request.scope.some((scope) => [...SCOPES, 'fcm:send'].includes(scope))
+            ? details.scope
+            : [...new Set([...details.scope, ...SCOPES, 'fcm:send', 'offline_access'])];
         const consent = await oauth.beginConsent(request);
         await saveFlow(c.env, consent.handle, 'consent', {}, Date.now() + 300000);
         consent.headers.set('content-type', 'text/html; charset=utf-8');
         return new Response(
             String(
-                await html`<!doctype html><html lang="ja"><meta charset="utf-8"><title>ANMM 接続の承認</title><h1>${details.clientName} に接続を許可しますか？</h1><p>公開元: ${details.clientDomain ?? '自己申告のクライアント'}</p><p>認可の送信先: ${details.redirectHost}</p>${details.redirectIsLoopback ? html`<p>この接続はPC上のアプリへアクセスを許可します。</p>` : ''}<form method="post" action="/authorize"><input type="hidden" name="handle" value="${consent.handle}">${details.scope.map((scope) => html`<p><label><input type="checkbox" name="scope" value="${scope}" checked>${scope}</label></p>`)}<button name="decision" value="approve">Googleで確認して端末で承認</button><button name="decision" value="deny">拒否</button></form></html>`,
+                await html`<!doctype html><html lang="ja"><meta charset="utf-8"><title>ANMM 接続の承認</title><h1>${details.clientName} に接続を許可しますか？</h1><p>公開元: ${details.clientDomain ?? '自己申告のクライアント'}</p><p>認可の送信先: ${details.redirectHost}</p>${details.redirectIsLoopback ? html`<p>この接続はPC上のアプリへアクセスを許可します。</p>` : ''}<form method="post" action="/authorize"><input type="hidden" name="handle" value="${consent.handle}">${consentScopes.map((scope) => html`<p><label><input type="checkbox" name="scope" value="${scope}" checked>${scopeLabels[scope] ?? scope}</label></p>`)}<button name="decision" value="approve">Googleで確認して端末で承認</button><button name="decision" value="deny">拒否</button></form></html>`,
             ),
             { headers: consent.headers },
         );
@@ -97,6 +111,15 @@ export function approveConsent(c: Context<HttpEnv>) {
         });
         await consumeFlow(c.env, (await loadFlow(c.env, parsed.output.handle, 'consent')).row);
         if (!approved.request.scope.includes('mcp')) throw new HttpError(400, 'mcp_scope_required');
+        if (!approved.request.scope.some((scope) => [...SCOPES, 'fcm:send'].includes(scope)))
+            return c.redirect(
+                authorizationErrorRedirect(
+                    approved.request,
+                    'invalid_scope',
+                    'Select at least one application permission and reconnect',
+                ),
+                302,
+            );
         const data: GoogleState = { verifier: randomPKCECodeVerifier(), nonce: randomNonce() };
         const upstream = await oauth.beginUpstream(approved.request, {
             data,

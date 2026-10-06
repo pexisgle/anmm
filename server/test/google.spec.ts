@@ -2,6 +2,7 @@ import { env, SELF } from 'cloudflare:test';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadFlow } from '../src/auth/device';
+import { authenticateToken } from '../src/auth/provider';
 import * as database from '../src/data/db';
 import { connectionMessage } from '../src/security/content';
 import { hash, ownerId, random } from '../src/security/crypto';
@@ -59,16 +60,19 @@ const cookies = (response: Response) =>
         .getSetCookie()
         .map((c) => c.split(';')[0])
         .join('; ');
-async function flow(oauthQuery?: URLSearchParams) {
+async function flow(oauthQuery?: URLSearchParams, selectedScopes?: string[]) {
     const verifier = random();
     const start = `${base}/auth/google/start?challenge=${await hash(verifier)}`;
     let response: Response;
     if (oauthQuery) {
         const consent = await SELF.fetch(`${base}/authorize?${oauthQuery}`, { redirect: 'manual' });
         expect(consent.status).toBe(200);
-        const handle = (await consent.text()).match(/name="handle" value="([^"]+)"/)![1];
+        const content = await consent.text();
+        const handle = content.match(/name="handle" value="([^"]+)"/)![1];
         const form = new URLSearchParams({ handle, decision: 'approve' });
-        for (const scope of oauthQuery.get('scope')!.split(' ')) form.append('scope', scope);
+        for (const input of content.matchAll(/name="scope" value="([^"]+)" checked/g))
+            if (!selectedScopes || selectedScopes.includes(input[1]))
+                form.append('scope', input[1]);
         response = await SELF.fetch(`${base}/authorize`, {
             method: 'POST',
             headers: {
@@ -119,93 +123,121 @@ async function callback(
     return { response, cookie: `${transaction.cookie}; ${cookies(response)}`, callback: response };
 }
 describe('openid-client Google identity and Android enrollment', () => {
-    it('connects fresh Google login through signed Android approval to opaque MCP access', async () => {
-        const device = await activeDevice(await ownerId(bindings.AUTH_SECRET, 'mcp-google-sub'));
-        const registration = await SELF.fetch(`${base}/oauth/register`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-                client_name: 'Google integration',
-                redirect_uris: ['https://chatgpt.com/connector_platform/oauth/callback'],
-                token_endpoint_auth_method: 'none',
-                grant_types: ['authorization_code', 'refresh_token'],
-                response_types: ['code'],
-            }),
-        });
-        expect(registration.status).toBe(201);
-        const client = (await registration.json<any>()).client_id;
-        const verifier = random();
-        const query = new URLSearchParams({
-            client_id: client,
-            redirect_uri: 'https://chatgpt.com/connector_platform/oauth/callback',
-            response_type: 'code',
-            scope: 'mcp anmm:read offline_access',
-            resource: `${base}/mcp`,
-            state: random(),
-            code_challenge: await hash(verifier),
-            code_challenge_method: 'S256',
-        });
-        const loggedIn = await callback(await flow(query), {
-            sub: 'mcp-google-sub',
-            email: 'mcp-google@example.com',
-        });
-        expect(loggedIn.response.status).toBe(200);
-        const id = (await loggedIn.response.text()).match(/request=([A-Za-z0-9_-]{43})/)![1];
-        const details = await (await api(`connections/${id}`, device.device_token)).json<any>();
-        const signature = await device.identity.sign(
-            connectionMessage(base, device.owner_id, id, details.challenge, device.identity.keyId),
-        );
-        const approval = await api(`connections/${id}/approve`, device.device_token, {
-            signature,
-            master_key: device.identity.masterKey,
-            key_id: device.identity.keyId,
-        });
-        expect(approval.status).toBe(200);
-        const resume = (await approval.json<any>()).continue_url;
-        const completed = await SELF.fetch(resume, {
-            headers: { cookie: loggedIn.cookie },
-            redirect: 'manual',
-        });
-        expect(completed.status).toBe(302);
-        const code = new URL(completed.headers.get('location')!).searchParams.get('code')!;
-        const exchanged = await SELF.fetch(`${base}/oauth/token`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
+    it.each([
+        { name: 'explicit read scope', scope: 'mcp anmm:read offline_access' },
+        { name: 'MCP-only request', scope: 'mcp' },
+        {
+            name: 'MCP-only request narrowed by the user',
+            scope: 'mcp',
+            selectedScopes: ['mcp', 'anmm:read', 'offline_access'],
+        },
+    ])(
+        'connects fresh Google login through signed Android approval: $name',
+        async ({ scope, selectedScopes }) => {
+            const sub = crypto.randomUUID();
+            const device = await activeDevice(await ownerId(bindings.AUTH_SECRET, sub));
+            const registration = await SELF.fetch(`${base}/oauth/register`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                    client_name: 'Google integration',
+                    redirect_uris: ['https://chatgpt.com/connector_platform/oauth/callback'],
+                    token_endpoint_auth_method: 'none',
+                    grant_types: ['authorization_code', 'refresh_token'],
+                    response_types: ['code'],
+                }),
+            });
+            expect(registration.status).toBe(201);
+            const client = (await registration.json<any>()).client_id;
+            const verifier = random();
+            const query = new URLSearchParams({
                 client_id: client,
-                grant_type: 'authorization_code',
-                code,
-                code_verifier: verifier,
-                redirect_uri: query.get('redirect_uri')!,
+                redirect_uri: 'https://chatgpt.com/connector_platform/oauth/callback',
+                response_type: 'code',
+                scope,
                 resource: `${base}/mcp`,
-            }).toString(),
-        });
-        expect(exchanged.status).toBe(200);
-        const token = (await exchanged.json<any>()).access_token;
+                state: random(),
+                code_challenge: await hash(verifier),
+                code_challenge_method: 'S256',
+            });
+            const loggedIn = await callback(await flow(query, selectedScopes), {
+                sub,
+                email: 'mcp-google@example.com',
+            });
+            expect(loggedIn.response.status).toBe(200);
+            const id = (await loggedIn.response.text()).match(/request=([A-Za-z0-9_-]{43})/)![1];
+            const details = await (await api(`connections/${id}`, device.device_token)).json<any>();
+            expect(details.scopes).toEqual(
+                scope === 'mcp' && !selectedScopes
+                    ? ['mcp', 'anmm:read', 'anmm:write', 'fcm:send', 'offline_access']
+                    : ['mcp', 'anmm:read', 'offline_access'],
+            );
+            const signature = await device.identity.sign(
+                connectionMessage(
+                    base,
+                    device.owner_id,
+                    id,
+                    details.challenge,
+                    device.identity.keyId,
+                ),
+            );
+            const approval = await api(`connections/${id}/approve`, device.device_token, {
+                signature,
+                master_key: device.identity.masterKey,
+                key_id: device.identity.keyId,
+            });
+            expect(approval.status).toBe(200);
+            const resume = (await approval.json<any>()).continue_url;
+            const completed = await SELF.fetch(resume, {
+                headers: { cookie: loggedIn.cookie },
+                redirect: 'manual',
+            });
+            expect(completed.status).toBe(302);
+            const code = new URL(completed.headers.get('location')!).searchParams.get('code')!;
+            const exchanged = await SELF.fetch(`${base}/oauth/token`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams({
+                    client_id: client,
+                    grant_type: 'authorization_code',
+                    code,
+                    code_verifier: verifier,
+                    redirect_uri: query.get('redirect_uri')!,
+                    resource: `${base}/mcp`,
+                }).toString(),
+            });
+            expect(exchanged.status).toBe(200);
+            const credentials = await exchanged.json<any>();
+            expect(credentials.refresh_token).toBeTypeOf('string');
+            const token = credentials.access_token;
+            expect((await authenticateToken(bindings, token)).auth.scopes).toEqual(
+                details.scopes.filter((s: string) => s !== 'mcp' && s !== 'offline_access'),
+            );
 
-        const mcp = await SELF.fetch(`${base}/mcp`, {
-            method: 'POST',
-            headers: {
-                authorization: `Bearer ${token}`,
-                'content-type': 'application/json',
-                accept: 'application/json, text/event-stream',
-                'MCP-Protocol-Version': '2026-07-28',
-                'Mcp-Method': 'tools/list',
-            },
-            body: JSON.stringify({
-                jsonrpc: '2.0',
-                id: 1,
-                method: 'tools/list',
-                params: {
-                    _meta: {
-                        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-                        'io.modelcontextprotocol/clientCapabilities': {},
-                    },
+            const mcp = await SELF.fetch(`${base}/mcp`, {
+                method: 'POST',
+                headers: {
+                    authorization: `Bearer ${token}`,
+                    'content-type': 'application/json',
+                    accept: 'application/json, text/event-stream',
+                    'MCP-Protocol-Version': '2026-07-28',
+                    'Mcp-Method': 'tools/list',
                 },
-            }),
-        });
-        expect(mcp.status).toBe(200);
-    });
+                body: JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: 1,
+                    method: 'tools/list',
+                    params: {
+                        _meta: {
+                            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+                            'io.modelcontextprotocol/clientCapabilities': {},
+                        },
+                    },
+                }),
+            });
+            expect(mcp.status).toBe(200);
+        },
+    );
     it('preserves owner mapping, issues one-use enrollment tickets and removes upstream credentials', async () => {
         const t = await flow();
         const completed = await callback(t);

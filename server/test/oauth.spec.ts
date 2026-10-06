@@ -9,6 +9,33 @@ import { activeDevice, api, base, bindings, headers } from './helpers';
 import { call, oauthFixture, rpc } from './oauth-fixture';
 
 describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
+    it('rejects consent with no application permission before starting Google login', async () => {
+        const f = await oauthFixture();
+        const pending = await f.pending('mcp');
+        const response = await SELF.fetch(`${base}/authorize?${pending.query}`, {
+            redirect: 'manual',
+        });
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        expect(html).toContain('通知・TODO・メモなどを読み取る');
+        const handle = html.match(/name="handle" value="([^"]+)"/)![1];
+        const rejected = await SELF.fetch(`${base}/authorize`, {
+            method: 'POST',
+            headers: {
+                cookie: response.headers
+                    .getSetCookie()
+                    .map((c) => c.split(';')[0])
+                    .join('; '),
+                'content-type': 'application/x-www-form-urlencoded',
+            },
+            body: new URLSearchParams({ handle, decision: 'approve', scope: 'mcp' }).toString(),
+            redirect: 'manual',
+        });
+        expect(rejected.status).toBe(302);
+        const redirect = new URL(rejected.headers.get('location')!);
+        expect(redirect.origin).toBe('https://client.example');
+        expect(redirect.searchParams.get('error')).toBe('invalid_scope');
+    });
     it('advertises canonical issuer, DCR, CIMD and protected resource', async () => {
         const metadata = await (
             await SELF.fetch(`${base}/.well-known/oauth-authorization-server`)
