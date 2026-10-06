@@ -2,13 +2,16 @@ package dev.pexisgle.anmm.auth
 
 import android.net.Uri
 import dev.pexisgle.anmm.AnmmApplication
+import dev.pexisgle.anmm.crypto.KeyBundle
 import dev.pexisgle.anmm.crypto.KeyCrypto
 import dev.pexisgle.anmm.crypto.PairingCode
+import dev.pexisgle.anmm.crypto.PendingAccountReset
 import dev.pexisgle.anmm.crypto.forAccount
 import dev.pexisgle.anmm.generated.models.Activate
 import dev.pexisgle.anmm.generated.models.ApproveEnrollment
 import dev.pexisgle.anmm.generated.models.Enroll
 import dev.pexisgle.anmm.generated.models.Enrollment
+import dev.pexisgle.anmm.generated.models.ResetEnrollment
 import dev.pexisgle.anmm.network.ApiError
 import dev.pexisgle.anmm.network.sameServer
 import dev.pexisgle.anmm.network.serverOrigin
@@ -113,6 +116,20 @@ class AuthController(
                     val state = app.vault.read()
                     if (state.deviceToken == null || state.active) return@exclusive state.active
                     val details = snapshot()
+                    val reset = state.pendingAccountReset
+                    if (
+                        reset != null &&
+                            reset.keys.ownerId == state.ownerId &&
+                            reset.keys.origin == serverOrigin(state) &&
+                            details.keyId == KeyCrypto.hash(KeyCrypto.masterKey(reset.keys.key)) &&
+                            details.signingPublic == reset.keys.signingPublic
+                    ) {
+                        if (details.state != "active") {
+                            completeWithResetKeys(details, reset)
+                        }
+                        finishReset(details.ownerId, details.deviceId, reset)
+                        return@exclusive true
+                    }
                     if (
                         details.state != "active" &&
                             state.enrollmentExpires <= System.currentTimeMillis()
@@ -161,6 +178,151 @@ class AuthController(
             if (complete) activated()
             complete
         }
+
+    suspend fun resetAccount(requestId: String, previousKeyId: String): Unit =
+        withContext(ioDispatcher) {
+            app.sync.exclusive {
+                val state = app.vault.read()
+                check(!state.active && state.enrollmentId == requestId) {
+                    "enrollment_expired"
+                }
+                val details = snapshot()
+                check(details.requestId == requestId && !details.setupRequired) {
+                    "account_changed"
+                }
+                val saved = state.pendingAccountReset
+                if (
+                    details.state == "active" &&
+                        saved != null &&
+                        saved.requestId == requestId &&
+                        saved.previousKeyId == previousKeyId &&
+                        details.keyId == KeyCrypto.hash(KeyCrypto.masterKey(saved.keys.key)) &&
+                        details.signingPublic == saved.keys.signingPublic
+                ) {
+                    finishReset(details.ownerId, details.deviceId, saved)
+                    return@exclusive
+                }
+                check(
+                    details.state == "pending" && details.expiresAt > System.currentTimeMillis()
+                ) {
+                    "enrollment_expired"
+                }
+                check(details.keyId == previousKeyId) { "account_changed" }
+                val reset =
+                    saved?.takeIf {
+                        it.requestId == requestId &&
+                            it.previousKeyId == previousKeyId &&
+                            it.keys.ownerId == state.ownerId &&
+                            it.keys.origin == serverOrigin(state)
+                    }
+                        ?: run {
+                            val (privateKey, publicKey) = KeyCrypto.signingKeys()
+                            PendingAccountReset(
+                                    requestId,
+                                    previousKeyId,
+                                    KeyBundle(
+                                        ownerId = checkNotNull(state.ownerId),
+                                        origin = serverOrigin(state),
+                                        key = KeyCrypto.encode(KeyCrypto.bytes()),
+                                        signingPrivate = privateKey,
+                                        signingPublic = publicKey,
+                                    ),
+                                )
+                                .also { prepared ->
+                                    app.vault.update {
+                                        it.copy(
+                                            pendingAccountResets =
+                                                it.pendingAccountResets.filter { reset ->
+                                                    reset.keys.ownerId != prepared.keys.ownerId ||
+                                                        reset.keys.origin != prepared.keys.origin
+                                                } + prepared
+                                        )
+                                    }
+                                }
+                        }
+                val keyId = KeyCrypto.hash(KeyCrypto.masterKey(reset.keys.key))
+                val signature =
+                    KeyCrypto.sign(
+                        reset.keys.signingPrivate,
+                        "${details.signingMessage}:reset:$previousKeyId:$keyId:${reset.keys.signingPublic}",
+                    )
+                val result =
+                    app.api.pending {
+                        resetEnrollment(
+                            ResetEnrollment(
+                                previousKeyId,
+                                keyId,
+                                reset.keys.signingPublic,
+                                signature,
+                                true,
+                            )
+                        )
+                    }
+                check(
+                    result.keyId == keyId &&
+                        result.signingPublic == reset.keys.signingPublic &&
+                        result.state == "active"
+                ) {
+                    "invalid_server_response"
+                }
+                finishReset(result.ownerId, result.deviceId, reset)
+            }
+            activated()
+        }
+
+    private suspend fun completeWithResetKeys(details: Enrollment, reset: PendingAccountReset) {
+        val keyId = KeyCrypto.hash(KeyCrypto.masterKey(reset.keys.key))
+        val signature =
+            KeyCrypto.sign(
+                reset.keys.signingPrivate,
+                "${details.signingMessage}:$keyId:${reset.keys.signingPublic}",
+            )
+        val result =
+            app.api.pending {
+                completeEnrollment(Activate(keyId, reset.keys.signingPublic, signature))
+            }
+        check(
+            result.ownerId == details.ownerId &&
+                result.deviceId == details.deviceId &&
+                result.keyId == keyId &&
+                result.signingPublic == reset.keys.signingPublic
+        ) {
+            "invalid_server_response"
+        }
+    }
+
+    private suspend fun finishReset(ownerId: String, deviceId: String, reset: PendingAccountReset) {
+        val state = app.vault.read()
+        check(
+            ownerId == state.ownerId &&
+                deviceId == state.deviceId &&
+                reset.keys.ownerId == ownerId &&
+                reset.keys.origin == serverOrigin(state)
+        ) {
+            "invalid_server_response"
+        }
+        app.sessions.clearLocalData()
+        val keyId = KeyCrypto.hash(KeyCrypto.masterKey(reset.keys.key))
+        app.vault.update {
+            it.copy(
+                masterKey = reset.keys.key,
+                signingPrivate = reset.keys.signingPrivate,
+                signingPublic = reset.keys.signingPublic,
+                keyOwner = ownerId,
+                keyOrigin = reset.keys.origin,
+                expectedKeyId = keyId,
+                pendingAccountResets =
+                    it.pendingAccountResets.filter { pending ->
+                        pending.keys.ownerId != ownerId || pending.keys.origin != reset.keys.origin
+                    },
+                retainedKeys =
+                    it.retainedKeys.filter { bundle ->
+                        bundle.ownerId != ownerId || bundle.origin != reset.keys.origin
+                    },
+            )
+        }
+        commit(ownerId, deviceId, keyId)
+    }
 
     private suspend fun finish(details: Enrollment, initialize: Boolean) {
         val state = app.vault.read()

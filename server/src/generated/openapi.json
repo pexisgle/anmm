@@ -3,7 +3,7 @@
   "info": {
     "title": "ANMM",
     "description": "Development documentation",
-    "version": "1.0.4-test"
+    "version": "1.0.5-test"
   },
   "servers": [
     {
@@ -249,6 +249,41 @@
           "key_id",
           "signing_public",
           "signature"
+        ],
+        "additionalProperties": false,
+        "x-strip": false
+      },
+      "resetEnrollment": {
+        "type": "object",
+        "properties": {
+          "previous_key_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "key_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "signing_public": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 0
+          },
+          "signature": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0
+          },
+          "discard_existing_data": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "previous_key_id",
+          "key_id",
+          "signing_public",
+          "signature",
+          "discard_existing_data"
         ],
         "additionalProperties": false,
         "x-strip": false
@@ -1344,6 +1379,51 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/activate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/enrollment/reset": {
+      "post": {
+        "operationId": "resetEnrollment",
+        "tags": [
+          "Pending"
+        ],
+        "security": [
+          {
+            "deviceToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Account reset and device activated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveEnrollment"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/resetEnrollment"
               }
             }
           }

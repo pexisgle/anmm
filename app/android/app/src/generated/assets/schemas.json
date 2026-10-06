@@ -852,6 +852,43 @@
     "ref": "activate",
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
+  "resetEnrollment": {
+    "type": "object",
+    "properties": {
+      "previous_key_id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$"
+      },
+      "key_id": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$"
+      },
+      "signing_public": {
+        "type": "string",
+        "maxLength": 200,
+        "minLength": 0
+      },
+      "signature": {
+        "type": "string",
+        "maxLength": 100,
+        "minLength": 0
+      },
+      "discard_existing_data": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "previous_key_id",
+      "key_id",
+      "signing_public",
+      "signature",
+      "discard_existing_data"
+    ],
+    "additionalProperties": false,
+    "x-strip": false,
+    "ref": "resetEnrollment",
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "approveEnrollment": {
     "type": "object",
     "properties": {

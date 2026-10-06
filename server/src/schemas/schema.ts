@@ -82,6 +82,13 @@ export const requestSchemas = {
     }),
     enroll: object({ ticket: str(100, 20), verifier: str(128, 43) }),
     activate: object({ key_id: token, signing_public: str(200), signature: str(100) }),
+    resetEnrollment: object({
+        previous_key_id: token,
+        key_id: token,
+        signing_public: str(200),
+        signature: str(100),
+        discard_existing_data: v.boolean(),
+    }),
     approveEnrollment: object({ ciphertext: str(65536, 1), signature: str(100) }),
     approveConnection: object({
         signature: str(100, 1),

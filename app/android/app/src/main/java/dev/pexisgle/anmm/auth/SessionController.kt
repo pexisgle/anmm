@@ -49,6 +49,10 @@ class SessionController(private val app: AnmmApplication) {
                         retainedKeys =
                             it.retainedKeys.filter { bundle -> bundle.origin != serverOrigin(it) },
                         expectedKeyId = null,
+                        pendingAccountResets =
+                            it.pendingAccountResets.filter { reset ->
+                                reset.keys.origin != serverOrigin(it)
+                            },
                     )
                 }
                 app.status.value = "ログインしてください"
@@ -73,7 +77,6 @@ class SessionController(private val app: AnmmApplication) {
                 }
             }
         }
-        val alarms = app.repository.dao.list("alarm")
         app.vault.update {
             it.copy(
                 active = false,
@@ -89,13 +92,20 @@ class SessionController(private val app: AnmmApplication) {
             )
         }
         app.session.value = false
+        clearLocalData()
+        app.status.value = "ログアウトしました（暗号鍵は保持）"
+    }
+
+    /** Caller holds the sync lock; credentials are handled by the account transition. */
+    internal suspend fun clearLocalData() {
+        val alarms = app.repository.dao.list("alarm")
+        app.session.value = false
         app.scheduler.cancel().await()
         app.stores.settings.edit { it.clear() }
         app.stopService(Intent(app, AlarmService::class.java))
         for (row in alarms) AlarmReceiver.cancel(app, row.id)
         Notice.clear(app)
         app.repository.clear()
-        app.status.value = "ログアウトしました（暗号鍵は保持）"
         app.realtime.value = "未接続"
     }
 

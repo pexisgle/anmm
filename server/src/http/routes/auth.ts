@@ -9,6 +9,7 @@ import {
     getEnrollment,
 } from '../../auth/device';
 import { approve, cancelConnection, connectionDetails, revokeConnections } from '../../auth/oauth';
+import { resetEnrollment } from '../../auth/reset';
 import { HttpError } from '../../platform/types';
 import { schemas } from '../../schemas';
 import type { HttpEnv } from '../context';
@@ -98,6 +99,27 @@ export const enrollmentRoutes = new Hono<HttpEnv>()
             c.json(
                 await activateEnrollment(c.env, c.get('enrollment'), c.req.valid('json'), false),
             ),
+    )
+    .post(
+        '/enrollment/reset',
+        describeRoute({
+            operationId: 'resetEnrollment',
+            tags: ['Pending'],
+            security: [{ deviceToken: [] }],
+            responses: {
+                200: {
+                    description: 'Account reset and device activated',
+                    content: {
+                        'application/json': { schema: resolver(schemas.ActiveEnrollment) },
+                    },
+                },
+                default: errorResponse,
+            },
+        }),
+        ...pendingAuth,
+        ...jsonBody,
+        validator('json', schemas.resetEnrollment, rejectInvalid),
+        async (c) => c.json(await resetEnrollment(c.env, c.get('enrollment'), c.req.valid('json'))),
     )
     .delete(
         '/enrollment',

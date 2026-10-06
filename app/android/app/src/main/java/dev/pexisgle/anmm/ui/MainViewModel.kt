@@ -211,6 +211,12 @@ class MainViewModel(
         showMessage("端末追加を中止しました")
     }
 
+    fun resetAccount(requestId: String, previousKeyId: String) = accountAction {
+        auth.resetAccount(requestId, previousKeyId)
+        sessions.startConnection()
+        showMessage("アカウントをリセットし、この端末を登録しました。新しい復旧ファイルを保管してください")
+    }
+
     fun logout() = accountAction {
         sessions.logout()
         showMessage("ログアウトしました")
@@ -420,11 +426,14 @@ internal fun friendlyError(error: Exception): String =
 
         "key_mismatch" -> "このアカウントと異なる暗号鍵です。正しい復旧用鍵ファイルを取り込んでください。"
 
+        "account_changed" -> "アカウントの鍵が変更されています。再度Googleにログインして確認してください。"
+
         "notification_listener_unavailable" -> "通知の読み取り許可を確認してください。"
 
         "login_and_key_required" -> "暗号鍵を設定し、ログインしてください。"
 
         "enrollment_expired",
+        "enrollment_expired_or_used",
         "flow_expired_or_used",
         "pairing_mismatch_or_expired" -> "端末追加の期限が切れたか、アカウント・接続先が一致しません。再度ログインして追加してください。"
 

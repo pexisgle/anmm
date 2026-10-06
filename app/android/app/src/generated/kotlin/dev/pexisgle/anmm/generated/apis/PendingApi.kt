@@ -20,6 +20,7 @@ import dev.pexisgle.anmm.generated.models.ActiveEnrollment
 import dev.pexisgle.anmm.generated.models.Cancelled
 import dev.pexisgle.anmm.generated.models.Enrollment
 import dev.pexisgle.anmm.generated.models.Error
+import dev.pexisgle.anmm.generated.models.ResetEnrollment
 
 import dev.pexisgle.anmm.generated.infrastructure.*
 import io.ktor.client.HttpClient
@@ -194,6 +195,39 @@ open class PendingApi : ApiClient {
         val localVariableConfig = RequestConfig<kotlin.Any?>(
             RequestMethod.POST,
             "/api/enrollment/initialize",
+            query = localVariableQuery,
+            headers = localVariableHeaders,
+            requiresAuthentication = true,
+        )
+
+        return jsonRequest(
+            localVariableConfig,
+            localVariableBody,
+            localVariableAuthNames
+        ).wrap()
+    }
+
+
+
+    /**
+     * 
+     * 
+     * @param resetEnrollment 
+     * @return ActiveEnrollment
+     */
+    @Suppress("UNCHECKED_CAST")
+    open suspend fun resetEnrollment(resetEnrollment: ResetEnrollment): HttpResponse<ActiveEnrollment> {
+
+        val localVariableAuthNames = listOf<String>("deviceToken")
+
+        val localVariableBody = resetEnrollment
+
+        val localVariableQuery = mutableMapOf<String, List<String>>()
+        val localVariableHeaders = mutableMapOf<String, String>()
+
+        val localVariableConfig = RequestConfig<kotlin.Any?>(
+            RequestMethod.POST,
+            "/api/enrollment/reset",
             query = localVariableQuery,
             headers = localVariableHeaders,
             requiresAuthentication = true,

@@ -37,7 +37,7 @@ publicRoutes.get('/', (c) =>
     page(
         c,
         'ANMM',
-        `<p>通知・TODO・メモを暗号化して保存し、ChatGPT接続中はサーバーで復号して読み書きします。</p><p><strong>v${APK_VERSION}</strong>（テスト版）</p><p>APKの配布を一時停止しています。</p><p>Androidアプリを更新し、ChatGPTを再接続してください。端末の暗号鍵と保存済みデータは維持します。</p><ol><li>ANMMをインストールし、接続先が ${escapeHtml(origin(c.env))} であることを確認してGoogleにログイン</li><li>初回は端末で鍵を生成してアカウントを初期化。追加端末はログイン後にQRで既存端末の承認を受けるか、復旧用の鍵を読み込む</li><li>復旧用の鍵ファイルを安全な場所に保存</li><li>ANMMの「設定」→「ChatGPTとの接続」でMCP URLをコピーし、同じAndroid端末のChatGPTに ${escapeHtml(origin(c.env))}/mcp をOAuth接続として追加。本人確認が必要な場合だけGoogleにログイン</li><li>更新済みのANMMで接続相手を確認し、「許可する」を押す。許可すると全機能を利用でき、設定からいつでも解除可能。旧形式の接続は作り直してください</li></ol>`,
+        `<p>通知・TODO・メモを暗号化して保存し、ChatGPT接続中はサーバーで復号して読み書きします。</p><p><strong>v${APK_VERSION}</strong>（テスト版）</p><p>APKの配布を一時停止しています。</p><p>Androidアプリを更新し、ChatGPTを再接続してください。端末の暗号鍵と保存済みデータは維持します。</p><ol><li>ANMMをインストールし、接続先が ${escapeHtml(origin(c.env))} であることを確認してGoogleにログイン</li><li>初回は端末で鍵を生成してアカウントを初期化。追加端末はログイン後にQRで既存端末の承認を受けるか、復旧用の鍵を読み込む</li><li>復旧用の鍵ファイルを安全な場所に保存</li><li>ANMMの「設定」→「ChatGPTとの接続」でMCP URLをコピーし、同じAndroid端末のChatGPTに ${escapeHtml(origin(c.env))}/mcp をOAuth接続として追加。本人確認が必要な場合だけGoogleにログイン</li><li>更新済みのANMMで接続相手を確認し、「許可する」を押す。許可すると全機能を利用でき、設定からいつでも解除可能。旧形式の接続は作り直してください</li></ol><p>再インストールで鍵を失い、既存端末や復旧ファイルがない場合は、Googleログイン後の初期設定で「アカウントをリセット」を選びます。ANMMの保存データと以前の全接続を削除して再登録します。登録後に新しい復旧ファイルを保管してください。</p>`,
     ),
 );
 publicRoutes.get('/auth/google/start', (c) =>

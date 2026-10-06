@@ -30,6 +30,8 @@ internal fun KeySetup(
     val loaded by model.accountLoaded.collectAsStateWithLifecycle()
     val busy by model.accountBusy.collectAsStateWithLifecycle()
     var recovery by rememberSaveable { mutableStateOf(false) }
+    var resetRequest by rememberSaveable { mutableStateOf<String?>(null) }
+    var resetKey by rememberSaveable { mutableStateOf<String?>(null) }
     val details by model.enrollmentDetails.collectAsStateWithLifecycle()
     val qr by model.pairingCode.collectAsStateWithLifecycle()
     LaunchedEffect(state?.enrollmentId) { model.observeEnrollment(state?.enrollmentId) }
@@ -119,10 +121,61 @@ internal fun KeySetup(
             }
             if (recovery) recoveryControls()
         }
+        if (
+            state?.hasCredentials == true &&
+                details?.setupRequired == false &&
+                details?.state == "pending"
+        ) {
+            SectionCard(
+                "端末も復旧ファイルもない場合",
+                "暗号鍵を失った場合は、以前の保存データを削除して、この端末から始め直せます。",
+            ) {
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        resetRequest = details?.requestId
+                        resetKey = details?.keyId
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("アカウントをリセット")
+                }
+            }
+        }
         Text(
             "Googleログインだけでは暗号鍵を復元できません。既存端末か復旧ファイルが必要です。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    val request = resetRequest
+    val key = resetKey
+    if (request != null && key != null) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) resetRequest = null },
+            title = { Text("アカウントをリセットしますか？") },
+            text = {
+                Text(
+                    "このGoogleアカウントのANMM保存データをすべて削除し、以前の端末登録とChatGPT接続を解除します。データは元に戻せず、以前の復旧ファイルも使えなくなります。新しい暗号鍵でこの端末を登録し直します。"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        resetRequest = null
+                        resetKey = null
+                        model.resetAccount(request, key)
+                    },
+                ) {
+                    Text("データを削除して再登録")
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { resetRequest = null }) {
+                    Text("キャンセル")
+                }
+            },
         )
     }
 }

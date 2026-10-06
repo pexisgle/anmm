@@ -22,6 +22,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 
 @Serializable
+data class PendingAccountReset(
+    val requestId: String,
+    val previousKeyId: String,
+    val keys: KeyBundle,
+)
+
+@Serializable
 data class VaultState(
     val protocolVersion: Int = 1,
     val databaseKey: String? = null,
@@ -31,6 +38,7 @@ data class VaultState(
     val keyOwner: String? = null,
     val keyOrigin: String? = null,
     val retainedKeys: List<KeyBundle> = emptyList(),
+    val pendingAccountResets: List<PendingAccountReset> = emptyList(),
     val active: Boolean = false,
     val enrollmentId: String? = null,
     val enrollmentExpires: Long = 0,
@@ -44,7 +52,12 @@ data class VaultState(
     val serverOrigin: String? = null,
     val credentialOrigin: String? = null,
     val pendingOrigin: String? = null,
-)
+) {
+    val pendingAccountReset: PendingAccountReset?
+        get() = pendingAccountResets.firstOrNull {
+            it.keys.ownerId == ownerId && it.keys.origin == serverOrigin(this)
+        }
+}
 
 /** Select keys only after the server has authenticated the account, preserving other accounts. */
 internal fun VaultState.forAccount(ownerId: String, origin: String): VaultState {

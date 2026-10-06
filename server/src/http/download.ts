@@ -1,4 +1,4 @@
-export const APK_VERSION = '1.0.4-test';
+export const APK_VERSION = '1.0.5-test';
 
 export function downloadUnavailable(): Response {
     return Response.json(
