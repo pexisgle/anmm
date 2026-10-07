@@ -58,9 +58,9 @@ Android の `dev.pexisgle.anmm` 配下は `auth`、`crypto`、`data`、`network`
 
 ## 自動デプロイとリリース
 
-サーバーはCloudflare Workers Buildsで `pexisgle/anmm` の `main` と連携します。更新ごとにサーバーの検証とD1 migrationを実行し、`anmm-server-v2` を `anmm.pexisgle.dev` へデプロイします。プレビューブランチのビルドは無効です。Android APK は GitHub Actions の `Release Android` が `vMAJOR.MINOR.PATCH` または `vMAJOR.MINOR.PATCH-test` タグから生成し、GitHub Release に `ANMM.apk` と `SHA256SUMS` を公開します。`-test`などの接尾辞があるタグはプレリリースとして公開します。
+サーバーはCloudflare Workers Buildsで `pexisgle/anmm` の `main` と連携します。更新ごとにサーバーの検証とD1 migrationを実行し、`anmm` を `anmm.pexisgle.dev` へデプロイします。プレビューブランチのビルドは無効です。Android APK は GitHub Actions の `Release Android` が `vMAJOR.MINOR.PATCH` または `vMAJOR.MINOR.PATCH-test` タグから生成し、GitHub Release に `ANMM.apk` と `SHA256SUMS` を公開します。`-test`などの接尾辞があるタグはプレリリースとして公開します。
 
-署名付きAPKと `SHA256SUMS` はGitHub Releasesから配布します。`/download/ANMM.apk` と `/download/SHA256SUMS` は、それぞれ `releases/latest/download/ANMM.apk` と `releases/latest/download/SHA256SUMS` へ302で転送します。新しい正式リリースを公開すると、Workerの変更なしで取得先が更新されます。GitHubの `latest` はドラフトとプレリリースを対象にしません。現在リポジトリは非公開のため、一般利用者はまだ取得できません。WorkerにGitHubの認証情報を渡す配布処理は設けません。R2は使用せず、既存のAPK用KVも変更・削除しません。OAuthの暗号化情報は専用KV、端末・ブラウザーセッションと失効世代はD1で管理します。
+署名付きAPKと `SHA256SUMS` はGitHub Releasesから配布します。`/download/ANMM.apk` と `/download/SHA256SUMS` は、それぞれ `releases/latest/download/ANMM.apk` と `releases/latest/download/SHA256SUMS` へ302で転送します。新しい正式リリースを公開すると、Workerの変更なしで取得先が更新されます。GitHubの `latest` はドラフトとプレリリースを対象にしません。現在リポジトリは非公開のため、一般利用者はまだ取得できません。WorkerにGitHubの認証情報を渡す配布処理は設けません。R2やAPK用KVは使用しません。旧APK用KVは削除済みです。OAuthの暗号化情報は専用KV、端末・ブラウザーセッションと失効世代はD1で管理します。
 
 ビルド環境などの問題を修正して同じタグを公開し直す場合は、Actions の `Release Android` を `main` から手動実行し、`tag` に既存タグを指定します。アプリのソースは指定タグから取得するため、タグの付け替えは不要です。
 
@@ -69,7 +69,10 @@ Cloudflare のビルド設定:
 | 項目 | 値 |
 | --- | --- |
 | リポジトリ | `pexisgle/anmm` |
-| Worker | `anmm-server-v2` |
+| Worker | `anmm` |
+| D1 | `anmm-db` |
+| OAuth KV | `anmm-oauth` |
+| Durable Object | `anmm_McpEvents` |
 | 本番ブランチ | `main` |
 | ルートディレクトリ | リポジトリルート |
 | ビルドコマンド | `npm run check` |
@@ -223,7 +226,7 @@ Firebaseプロジェクト `anmm-v2-pexisgle`（ANMM v2）を作成し、release
 
 暗号文のレスポンスは実際のエンベロープのフィールドをスキーマに定義します。暗号アルゴリズムの固定値はpicklistとして表し、生成クライアントでも列挙型として扱います。生成モデルは手修正しません。
 
-Cloudflareのビルド環境はリポジトリルートとルートの `package-lock.json` を使います。`NODE_VERSION=26`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID` をビルド変数に設定します。D1 migrationはWorkers Buildsが提供する `CLOUDFLARE_API_TOKEN` を使用します。手動実行では `CLOUDFLARE_D1_TOKEN` を優先できます。ビルド用トークンにはWorkerのデプロイに加えてD1の編集権限が必要です。D1 HTTPのmigration用CLIは `tools/d1-migrations` に分け、Drizzle ORM / Kitを `1.0.0-rc.3` に固定しています。サーバー本体とスキーマ生成はRC4を使用します。RC4ではD1 HTTPの既存migration履歴を誤読する[既知の不具合](https://github.com/drizzle-team/drizzle-orm/issues/5952)があり、2回目以降の自動デプロイが失敗するためです。新環境の `AUTH_SECRET` とGoogle OAuth設定のバックアップはGit対象外の `.local/anmm-v2-worker-secrets.json` に保管しています。
+Cloudflareのビルド環境はリポジトリルートとルートの `package-lock.json` を使います。`NODE_VERSION=26`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID` をビルド変数に設定します。D1 migrationはWorkers Buildsが提供する `CLOUDFLARE_API_TOKEN` を使用します。手動実行では `CLOUDFLARE_D1_TOKEN` を優先できます。ビルド用トークンにはWorkerのデプロイに加えてD1の編集権限が必要です。D1 HTTPのmigration用CLIは `tools/d1-migrations` に分け、Drizzle ORM / Kitを `1.0.0-rc.3` に固定しています。サーバー本体とスキーマ生成はRC4を使用します。RC4ではD1 HTTPの既存migration履歴を誤読する[既知の不具合](https://github.com/drizzle-team/drizzle-orm/issues/5952)があり、2回目以降の自動デプロイが失敗するためです。Workerの認証シークレットはCloudflareに設定済みです。このチェックアウトにはシークレットのバックアップを保存していません。
 
 Debug は別アプリ ID `dev.pexisgle.anmm.debug` を使用します。既定の接続先は本番です。開発データを書き込む場合は、アプリの接続先を専用の開発サーバーに変更してください。サーバーの自動テストは独立したローカル環境で実行します。
 
@@ -271,7 +274,7 @@ MCP は 2026-07-28 のみ対応します。issuer は PUBLIC_ORIGIN、認可は 
 
 通知送信ツール notifications.send は device_id / title / body / UUID request_id を必須とし、有効な接続の許可だけが必要です。レコード・暗号化コマンド・返却結果を同じ D1 batch で確定し、delivery: queued を返します。同じ ID の再送は二重実行しません。他の書き込みも request_id を使って安全に再送できます。完了操作の metadata と 7 日間の暗号化結果を保持します。FCM は normal priority の同期ヒントだけを送り、同期後に端末コマンドを実行します。OS の制約により即時表示は保証しません。
 
-新しい Worker anmm-server-v2、D1 anmm-server-v2-db、OAUTH_KV を使用します。APKはGitHub Releasesから取得します。wrangler.jsonc に新しく作成したリソースの ID と公開 origin を設定し、新しい D1 に生成済みの初期 migration を適用してください。旧Workerのカスタムドメインを現行Workerへ付け替えます。旧D1 / KVは変更・削除しません。新 Android は新環境へ新規登録してください。Firebase config がないローカル build も定期同期で動作します。
+2026-10-07にWorkerを `anmm` に統一し、D1 `anmm-db`、OAuth KV `anmm-oauth`、Durable Object `anmm_McpEvents` を空の環境として作り直しました。旧ANMMのWorker・D1・KV・Durable Objectは削除済みです。公開先は `https://anmm.pexisgle.dev` で、`main` の更新から検証・D1 migration・デプロイを自動実行します。新Androidはこの環境へ新規登録してください。APKはGitHub Releasesの最新正式リリースから取得します。Firebase config がないローカルbuildも定期同期で動作します。
 
 公式資料の解釈、データフロー、公開 API、rate limit、Firebase の設定、migration の生成手順は [server の設計文書](server/README.md) に記録しています。プレリリースの公開手順は「自動デプロイとリリース」を参照してください。
 

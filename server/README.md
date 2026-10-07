@@ -87,7 +87,7 @@ Node.js 22.5 以降の `node:sqlite` を使用します。初回は `server/` �
 
 ローカル D1 に対する `db:local` の初回適用と再適用を検証し、14 テーブルの利用、`__drizzle_migrations` の履歴が 1 件のままであること、再適用前に保存したデータの維持を確認しました。
 
-2026-10-06に新しい `anmm-server-v2`、D1 `anmm-server-v2-db`、KV `anmm-server-v2-oauth` / `anmm-server-v2-downloads` を作成しました。初期migrationをDrizzleで適用し、履歴1件と14業務テーブルを確認しました。新しい `AUTH_SECRET` とGoogle OAuth設定を登録し、`anmm-v2.pexisgle.dev` へデプロイしています。2026-10-07に既定URLを `anmm.pexisgle.dev` へ変更し、Cloudflare Workers Buildsで `main` の更新から検証・D1 migration・デプロイを行う構成にしました。APK公開は未実施です。
+2026-10-07に旧ANMM環境を削除し、Worker `anmm`、D1 `anmm-db`、KV `anmm-oauth`、Durable Object `anmm_McpEvents` に統一しました。D1・KV・Durable Objectの保存データは初期化済みです。D1はDrizzleの初期migrationを適用し、再適用しても履歴1件のままであることを確認しました。DOは削除migrationと再作成migrationを順に適用して新しいnamespaceに切り替えています。認証とFCMのシークレットは引き継ぎました。公開先は `anmm.pexisgle.dev` で、Cloudflare Workers Buildsが `main` の更新から検証・D1 migration・デプロイを行います。APK公開は未実施です。
 
 今回の検証では、サーバー143テスト、Android単体28テスト、Android 16専用エミュレーター上の計装89テストが成功しました。型検査・Lint・整形、OpenAPI / Kotlin生成物の整合性、Workerのdry-run、Android Debugビルド、Firebaseの実設定とテスト用署名によるReleaseビルド・単体28件・Lintも成功しています。公開先のhealth、OAuthメタデータ、assetlinks、Googleへの認証開始を確認しました。Google側に新環境のredirect URIを追加し、redirect_uri_mismatchも解消しています。
 

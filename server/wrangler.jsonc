@@ -1,6 +1,6 @@
 {
     "$schema": "node_modules/wrangler/config-schema.json",
-    "name": "anmm-server-v2",
+    "name": "anmm",
     "account_id": "e088c4f79bf1b3a367085f04793d3651",
     "main": "src/index.ts",
     "compatibility_date": "2026-10-01",
@@ -30,14 +30,14 @@
     "d1_databases": [
         {
             "binding": "DB",
-            "database_name": "anmm-server-v2-db",
-            "database_id": "42e588be-652d-4546-92c7-6ac3dd535f6b"
+            "database_name": "anmm-db",
+            "database_id": "8d340af7-f1e4-4bd2-8c10-a9efd921b1c8"
         }
     ],
     "kv_namespaces": [
         {
             "binding": "OAUTH_KV",
-            "id": "90ca0c28a3164248aea8fac7e43257f2"
+            "id": "35ac4babd6c24fa29df5bc2e752619e5"
         }
     ],
     "durable_objects": {
@@ -52,6 +52,14 @@
         {
             "tag": "mcp-events-v1",
             "new_sqlite_classes": ["McpEvents"]
+        },
+        {
+            "tag": "mcp-events-reset",
+            "deleted_classes": ["McpEvents"]
+        },
+        {
+            "tag": "mcp-events-initial",
+            "new_sqlite_classes": ["McpEvents"]
         }
     ],
     "vars": {
@@ -62,7 +70,7 @@
     "ratelimits": [
         {
             "name": "TOOL_RATE_LIMITER",
-            "namespace_id": "73902301",
+            "namespace_id": "73902401",
             "simple": {
                 "limit": 60,
                 "period": 60
@@ -70,7 +78,7 @@
         },
         {
             "name": "EVENT_RATE_LIMITER",
-            "namespace_id": "73902302",
+            "namespace_id": "73902402",
             "simple": {
                 "limit": 60,
                 "period": 60
@@ -78,7 +86,7 @@
         },
         {
             "name": "FCM_USER_RATE_LIMITER",
-            "namespace_id": "73902303",
+            "namespace_id": "73902403",
             "simple": {
                 "limit": 10,
                 "period": 60
@@ -86,7 +94,7 @@
         },
         {
             "name": "FCM_PROJECT_RATE_LIMITER",
-            "namespace_id": "73902304",
+            "namespace_id": "73902404",
             "simple": {
                 "limit": 100,
                 "period": 60
@@ -94,7 +102,7 @@
         },
         {
             "name": "OAUTH_REGISTRATION_RATE_LIMITER",
-            "namespace_id": "73902305",
+            "namespace_id": "73902405",
             "simple": {
                 "limit": 120,
                 "period": 60
