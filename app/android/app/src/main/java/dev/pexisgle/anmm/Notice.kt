@@ -48,6 +48,10 @@ object Notice {
     const val ALARM_RING_CHANNEL = "alarms_ringing_v4"
     const val CONTENT_GROUP = "anmm.content"
     const val QUESTION_GROUP = "anmm.questions"
+    const val REPORT_GROUP = "anmm.reports"
+    const val MESSAGE_GROUP = "anmm.messages"
+    const val ALARM_GROUP = "anmm.alarms"
+    const val ALARM_SUMMARY_TAG = "alarm-summary"
     private val mutex = Mutex()
 
     private fun preferences(context: Context) =
@@ -55,6 +59,16 @@ object Notice {
 
     fun channels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
+        listOf(
+                CONTENT_GROUP to "TODO / メモ",
+                QUESTION_GROUP to "質問",
+                REPORT_GROUP to "レポート",
+                MESSAGE_GROUP to "通常通知",
+                ALARM_GROUP to "アラーム",
+            )
+            .forEach { (id, name) ->
+                manager.createNotificationChannelGroup(NotificationChannelGroup(id, name))
+            }
         listOf(
                 Triple(TASK_CHANNEL, "TODO / メモ", NotificationManager.IMPORTANCE_HIGH),
                 Triple(QUESTION_CHANNEL, "回答待ちの質問", NotificationManager.IMPORTANCE_HIGH),
@@ -65,6 +79,14 @@ object Notice {
             .forEach { (id, name, importance) ->
                 manager.createNotificationChannel(
                     NotificationChannel(id, name, importance).apply {
+                        group =
+                            when (id) {
+                                TASK_CHANNEL -> CONTENT_GROUP
+                                QUESTION_CHANNEL -> QUESTION_GROUP
+                                REPORT_CHANNEL -> REPORT_GROUP
+                                MESSAGE_CHANNEL -> MESSAGE_GROUP
+                                else -> ALARM_GROUP
+                            }
                         description =
                             when (id) {
                                 TASK_CHANNEL -> "常駐のTODOとメモ入力、各TODOの完了操作"
@@ -91,6 +113,7 @@ object Notice {
                         },
                     )
                     .apply {
+                        group = ALARM_GROUP
                         setSound(null, null)
                         enableVibration(false)
                         lockscreenVisibility = Notification.VISIBILITY_PRIVATE
@@ -171,6 +194,12 @@ object Notice {
         if (!allowed(context)) return
         try {
             NotificationManagerCompat.from(context).notify(tag, ITEM_ID, notification)
+            when (notification.group) {
+                ALARM_GROUP -> refreshAlarmGroup(context)
+
+                REPORT_GROUP,
+                MESSAGE_GROUP -> refreshNotificationGroups(context)
+            }
         } catch (_: SecurityException) {}
     }
 
@@ -262,6 +291,7 @@ object Notice {
                 .setWhen(data.long("created_at"))
                 .setShowWhen(true)
                 .setGroup(QUESTION_GROUP)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -295,7 +325,7 @@ object Notice {
         return builder.build()
     }
 
-    private fun message(context: Context, item: RecordItem): Notification {
+    internal fun message(context: Context, item: RecordItem): Notification {
         val data = item.data
         val report = item.row.kind == "report"
         val title =
@@ -315,8 +345,10 @@ object Notice {
                 .setWhen(data.long("created_at"))
                 .setShowWhen(true)
                 .setAutoCancel(true)
+                .setGroup(if (report) REPORT_GROUP else MESSAGE_GROUP)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .setDeleteIntent(action(context, "group-notice-dismiss", item.id))
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-        if (!report) builder.setGroup(CONTENT_GROUP)
         return builder.build()
     }
 
@@ -327,6 +359,8 @@ object Notice {
     fun alarmStarting(context: Context) =
         base(context, ALARM_RING_CHANNEL, "alarm")
             .setContentTitle("アラームを開始しています")
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setGroup(ALARM_GROUP)
             .setSilent(true)
             .setOngoing(true)
             .build()
@@ -346,11 +380,13 @@ object Notice {
                 )
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setGroup("anmm.alarm.${row.id}")
-                .setSilent(true)
+                .setGroup(ALARM_GROUP)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .setSilent(!ringing)
                 .setAutoCancel(!ringing)
                 .setOngoing(ringing)
                 .setOnlyAlertOnce(false)
+                .setDeleteIntent(action(context, "group-notice-dismiss", row.id))
         if (ringing) {
             val open = AlarmActivity.open(context, row.id)
             builder
@@ -364,6 +400,74 @@ object Notice {
 
     fun showAlarm(context: Context, row: LocalRecord) =
         post(context, row.recordKey, alarm(context, row))
+
+    fun refreshAlarmGroup(context: Context) {
+        refreshGroup(context, ALARM_GROUP, ALARM_SUMMARY_TAG, ALARM_NOTICE_CHANNEL, "alarm", "アラーム")
+    }
+
+    fun refreshNotificationGroups(context: Context) {
+        refreshAlarmGroup(context)
+        refreshGroup(context, REPORT_GROUP, "report-summary", REPORT_CHANNEL, "report", "レポート")
+        refreshGroup(
+            context,
+            MESSAGE_GROUP,
+            "message-summary",
+            MESSAGE_CHANNEL,
+            "notification",
+            "通常通知",
+        )
+    }
+
+    private fun refreshGroup(
+        context: Context,
+        group: String,
+        tag: String,
+        channel: String,
+        kind: String,
+        title: String,
+    ) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val children =
+            manager.activeNotifications.filter {
+                it.notification.group == group &&
+                    it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+            }
+        if (children.isEmpty()) {
+            manager.cancel(tag, ITEM_ID)
+            return
+        }
+        val ongoing = children.any {
+            it.notification.flags and Notification.FLAG_ONGOING_EVENT != 0
+        }
+        val summaryChannel = if (group == ALARM_GROUP && ongoing) ALARM_RING_CHANNEL else channel
+        if (!channelEnabled(context, summaryChannel)) return
+        val lines = NotificationCompat.InboxStyle()
+        children.forEach {
+            lines.addLine(it.notification.extras.getCharSequence(Notification.EXTRA_TITLE))
+        }
+        val summary =
+            base(context, summaryChannel, kind)
+                .setContentTitle(title)
+                .setContentText("$title ${children.size}件")
+                .setStyle(lines)
+                .setCategory(
+                    if (group == ALARM_GROUP) {
+                        NotificationCompat.CATEGORY_ALARM
+                    } else {
+                        NotificationCompat.CATEGORY_STATUS
+                    }
+                )
+                .setGroup(group)
+                .setGroupSummary(true)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .setSilent(true)
+                .setOngoing(ongoing)
+                .setDeleteIntent(action(context, "group-notice-dismiss", tag))
+                .build()
+        try {
+            manager.notify(tag, ITEM_ID, summary)
+        } catch (_: SecurityException) {}
+    }
 
     suspend fun execute(app: AnmmApplication, command: JsonObject) {
         when (command.string("action")) {
@@ -415,6 +519,7 @@ object Notice {
         }
         if (data.isInternalNotification()) {
             NotificationManagerCompat.from(app).cancel(row.recordKey, ITEM_ID)
+            refreshNotificationGroups(app)
         } else {
             val listener =
                 NotificationCollector.instance ?: error("notification_listener_unavailable")
@@ -444,7 +549,7 @@ object Notice {
         questions.forEach {
             post(app, it.row.recordKey, question(app, it, it.id in pendingAnswers))
         }
-        if (questions.size > 1) {
+        if (questions.isNotEmpty()) {
             post(
                 app,
                 "question-summary",
@@ -474,6 +579,7 @@ object Notice {
                 show(app, row)
             }
         }
+        refreshNotificationGroups(app)
     }
 
     private suspend fun reconcile(context: Context, key: String, desired: Set<String>) {
@@ -488,6 +594,7 @@ object Notice {
         val item = RecordItem(row, app.repository.parsed(row))
         if (!item.alive || (row.kind == "question" && !questionPending(item.data))) {
             NotificationManagerCompat.from(app).cancel(row.recordKey, ITEM_ID)
+            refreshNotificationGroups(app)
             return
         }
         if (

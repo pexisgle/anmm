@@ -100,6 +100,7 @@ class AlarmDeliveryTest {
             }
         }
         app.vault.update { credentials!!.copy(databaseKey = it.databaseKey) }
+        Notice.refreshAlarmGroup(app)
     }
 
     private fun waitUntil(timeout: Long = 12000, condition: () -> Boolean) = runBlocking {
@@ -160,6 +161,33 @@ class AlarmDeliveryTest {
                 .first { it.tag == row.recordKey }
                 .notification
         assertEquals(Notice.ALARM_NOTICE_CHANNEL, notification.channelId)
+        assertEquals(Notice.ALARM_GROUP, notification.group)
+    }
+
+    @Test
+    fun alarmSummarySeparatesAlarmsAndDisappearsAfterLastCancellation() = runBlocking {
+        val rows =
+            listOf(schedule("notification", "通知グループ検証1"), schedule("notification", "通知グループ検証2"))
+        val manager = app.getSystemService(NotificationManager::class.java)
+        waitUntil {
+            manager.activeNotifications.count { it.tag in rows.map { row -> row.recordKey } } ==
+                2 && manager.activeNotifications.any { it.tag == Notice.ALARM_SUMMARY_TAG }
+        }
+        val summary =
+            manager.activeNotifications.first { it.tag == Notice.ALARM_SUMMARY_TAG }.notification
+        assertEquals(Notice.ALARM_GROUP, summary.group)
+        assertNotEquals(Notice.CONTENT_GROUP, summary.group)
+        assertTrue(summary.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0)
+        for (row in rows) {
+            val deleted =
+                app.repository.edit(
+                    "alarm",
+                    row.id,
+                    buildJsonObject { put("deleted_at", System.currentTimeMillis()) },
+                )
+            AlarmReceiver.schedule(app, deleted)
+        }
+        waitUntil { manager.activeNotifications.none { it.tag == Notice.ALARM_SUMMARY_TAG } }
     }
 
     @Test

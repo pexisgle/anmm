@@ -53,6 +53,51 @@ class NotificationTest {
     }
 
     @Test
+    fun reportsAndMessagesHaveIndependentGroupsAndSettings() {
+        Notice.channels(context)
+        val report =
+            Notice.message(
+                context,
+                item(
+                    "report",
+                    fields =
+                        buildJsonObject {
+                            put("title", "レポート")
+                            put("severity", "normal")
+                        },
+                ),
+            )
+        val message =
+            Notice.message(
+                context,
+                item("notification", fields = buildJsonObject { put("title", "通常通知") }),
+            )
+        val groups =
+            listOf(
+                Notice.CONTENT_GROUP,
+                Notice.QUESTION_GROUP,
+                report.group,
+                message.group,
+                Notice.ALARM_GROUP,
+            )
+        assertEquals(5, groups.toSet().size)
+        assertEquals(Notice.REPORT_GROUP, report.group)
+        assertEquals(Notice.MESSAGE_GROUP, message.group)
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        for ((channel, group) in
+            listOf(
+                Notice.TASK_CHANNEL to Notice.CONTENT_GROUP,
+                Notice.QUESTION_CHANNEL to Notice.QUESTION_GROUP,
+                Notice.REPORT_CHANNEL to Notice.REPORT_GROUP,
+                Notice.MESSAGE_CHANNEL to Notice.MESSAGE_GROUP,
+                Notice.ALARM_NOTICE_CHANNEL to Notice.ALARM_GROUP,
+                Notice.ALARM_RING_CHANNEL to Notice.ALARM_GROUP,
+            )) {
+            assertEquals(group, manager.getNotificationChannel(channel).group)
+        }
+    }
+
+    @Test
     fun questionsHaveBoundedActionsFullChoiceNavigationAndTimeout() {
         val data = buildJsonObject {
             put("prompt", "どの予定にしますか？")
@@ -164,11 +209,16 @@ class NotificationTest {
             )
         val notice = Notice.alarm(context, alarm.row)
         assertEquals(Notice.ALARM_NOTICE_CHANNEL, notice.channelId)
+        assertEquals(Notice.ALARM_GROUP, notice.group)
+        assertNotEquals(Notice.CONTENT_GROUP, notice.group)
+        assertNotEquals(Notice.QUESTION_GROUP, notice.group)
         assertNull(notice.sound)
         assertTrue(notice.vibrate == null || notice.vibrate.isEmpty())
         assertTrue(notice.actions.isNullOrEmpty())
         val ringing = Notice.alarm(context, alarm.row, true)
         assertEquals(Notice.ALARM_RING_CHANNEL, ringing.channelId)
+        assertEquals(Notice.ALARM_GROUP, ringing.group)
+        assertEquals(Notification.GROUP_ALERT_CHILDREN, ringing.groupAlertBehavior)
         assertTrue(ringing.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertEquals(listOf("停止", "5分スヌーズ"), ringing.actions.map { it.title.toString() })
         assertNotEquals(ringing.actions.first().actionIntent, ringing.actions.last().actionIntent)

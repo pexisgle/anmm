@@ -123,6 +123,7 @@ class AlarmReceiver : BroadcastReceiver() {
             if (!valid) {
                 androidx.core.app.NotificationManagerCompat.from(app)
                     .cancel(row.recordKey, Notice.ITEM_ID)
+                Notice.refreshAlarmGroup(app)
                 return
             }
             if (!exactAllowed(app)) return

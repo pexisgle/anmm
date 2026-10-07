@@ -10,6 +10,10 @@ import kotlinx.serialization.json.*
 
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == "group-notice-dismiss") {
+            Notice.refreshNotificationGroups(context)
+            return
+        }
         val app = context.applicationContext as AnmmApplication
         val pending = goAsync()
         app.scope.launch {

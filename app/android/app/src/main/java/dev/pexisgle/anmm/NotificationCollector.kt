@@ -39,6 +39,7 @@ class NotificationCollector : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val app = application as AnmmApplication
+        if (refreshOwnGroup(sbn)) return
         if (!shouldCollectNotification(sbn.packageName, packageName, sbn.isOngoing)) {
             return
         }
@@ -130,6 +131,7 @@ class NotificationCollector : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         val app = application as AnmmApplication
+        if (refreshOwnGroup(sbn)) return
         if (sbn.packageName == packageName) return
         app.scope.launch {
             try {
@@ -154,6 +156,18 @@ class NotificationCollector : NotificationListenerService() {
                 if (error is CancellationException) throw error
             }
         }
+    }
+
+    private fun refreshOwnGroup(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName != packageName) return false
+        if (
+            sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
+                sbn.notification.group in
+                    listOf(Notice.ALARM_GROUP, Notice.REPORT_GROUP, Notice.MESSAGE_GROUP)
+        ) {
+            Notice.refreshNotificationGroups(this)
+        }
+        return true
     }
 
     companion object {

@@ -168,6 +168,7 @@ class AlarmService : Service() {
                 } catch (_: SecurityException) {}
             }
         }
+        Notice.refreshAlarmGroup(this)
         wake =
             (wake
                     ?: getSystemService(PowerManager::class.java)
@@ -269,6 +270,7 @@ class AlarmService : Service() {
         wake = null
         activeState.value = emptyList()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        Notice.refreshAlarmGroup(this)
         stopSelf()
     }
 
