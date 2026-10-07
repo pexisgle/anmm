@@ -12,7 +12,7 @@
         "check": "npm run types:check && npm run typecheck && npm test",
         "deploy": "wrangler deploy",
         "db:local": "drizzle-kit migrate --config drizzle.local.config.ts",
-        "db:migrate": "drizzle-kit migrate",
+        "db:migrate": "npm --workspace @anmm/d1-migrations run migrate",
         "generate": "tsx generate.ts --kotlin",
         "generate:check": "tsx generate.ts --check --kotlin",
         "db:generate": "drizzle-kit generate",

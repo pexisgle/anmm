@@ -1,0 +1,12 @@
+{
+    "name": "@anmm/d1-migrations",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "migrate": "drizzle-kit migrate"
+    },
+    "devDependencies": {
+        "drizzle-kit": "1.0.0-rc.3",
+        "drizzle-orm": "1.0.0-rc.3"
+    }
+}

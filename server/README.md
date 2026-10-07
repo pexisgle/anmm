@@ -76,7 +76,7 @@ rate limit は tool / resource read が所有者ごと 60/分、listen 開始が
 2. `AUTH_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` を設定し、Google の承認済み redirect URI を `{PUBLIC_ORIGIN}/callback` にします。
 3. FCM を使う場合は同じ新しい Firebase project のサービスアカウントを `FCM_SERVICE_ACCOUNT_JSON` に設定します。Android の `app/android/app/google-services.json` には release / debug の両 application ID に合う設定を用意します。ファイルは Git 対象外です。GitHub の `GOOGLE_SERVICES_JSON` Secret に release アプリ `dev.pexisgle.anmm` を含む JSON 全文を保存します。Release workflow は設定を復元・検査し、設定がない場合は公開しません。ファイルがないローカル build は Firebase plugin を適用せず、定期同期で動作します。
 4. スキーマ変更は `src/data/schema.ts` を更新して `npm --workspace server run db:generate`、契約変更は `npm run generate`。Drizzle Kit が生成した migration directory の SQL / snapshot だけを管理します。SQL は手で編集しません。過去のマイグレーションは削除し、新環境用の初期マイグレーションに統合しています。
-5. 新しい D1 の `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID`、D1 の編集権限を持つ `CLOUDFLARE_D1_TOKEN`（Workers Buildsでは既存の `CLOUDFLARE_API_TOKEN` を使用）をシェルの環境変数に設定し、`npm --workspace server run db:migrate` で適用します。`drizzle.config.ts` の `d1-http` 接続を使い、Drizzle が適用履歴を管理します。
+5. 新しい D1 の `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID`、D1 の編集権限を持つ `CLOUDFLARE_D1_TOKEN`（Workers Buildsでは既存の `CLOUDFLARE_API_TOKEN` を使用）をシェルの環境変数に設定し、`npm --workspace server run db:migrate` で適用します。`drizzle.config.ts` の `d1-http` 接続を使い、Drizzle が適用履歴を管理します。D1 HTTPのmigration用CLIだけは `tools/d1-migrations` のORM / KitをRC3に固定し、サーバー本体とスキーマ生成にはRC4を使用します。RC4の[既存D1履歴の読み取り不具合](https://github.com/drizzle-team/drizzle-orm/issues/5952)を避け、既存DBへ再適用するデプロイでも履歴を維持します。
 6. `npm run check`、`npm run generate:check`、`npm --workspace server run build`、Android `qualityCheck :app:assembleDebug :app:assembleDebugAndroidTest` を実行します。
 
 ### ローカル D1

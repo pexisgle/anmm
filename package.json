@@ -3,7 +3,8 @@
     "private": true,
     "type": "module",
     "workspaces": [
-        "server"
+        "server",
+        "tools/d1-migrations"
     ],
     "scripts": {
         "types:generate": "npm --workspace server run types:generate",

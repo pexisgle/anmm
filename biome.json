@@ -10,6 +10,8 @@
             "server/**/*.ts",
             "server/**/*.json",
             "server/**/*.jsonc",
+            "tools/d1-migrations/**/*.ts",
+            "tools/d1-migrations/**/*.json",
             "package.json",
             "biome.json",
             ".vscode/**/*.json",

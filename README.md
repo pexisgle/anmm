@@ -223,7 +223,7 @@ Firebaseプロジェクト `anmm-v2-pexisgle`（ANMM v2）を作成し、release
 
 暗号文のレスポンスは実際のエンベロープのフィールドをスキーマに定義します。暗号アルゴリズムの固定値はpicklistとして表し、生成クライアントでも列挙型として扱います。生成モデルは手修正しません。
 
-Cloudflareのビルド環境はリポジトリルートとルートの `package-lock.json` を使います。`NODE_VERSION=26`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID` をビルド変数に設定します。D1 migrationはWorkers Buildsが提供する `CLOUDFLARE_API_TOKEN` を使用します。手動実行では `CLOUDFLARE_D1_TOKEN` を優先できます。ビルド用トークンにはWorkerのデプロイに加えてD1の編集権限が必要です。新環境の `AUTH_SECRET` とGoogle OAuth設定のバックアップはGit対象外の `.local/anmm-v2-worker-secrets.json` に保管しています。
+Cloudflareのビルド環境はリポジトリルートとルートの `package-lock.json` を使います。`NODE_VERSION=26`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID` をビルド変数に設定します。D1 migrationはWorkers Buildsが提供する `CLOUDFLARE_API_TOKEN` を使用します。手動実行では `CLOUDFLARE_D1_TOKEN` を優先できます。ビルド用トークンにはWorkerのデプロイに加えてD1の編集権限が必要です。D1 HTTPのmigration用CLIは `tools/d1-migrations` に分け、Drizzle ORM / Kitを `1.0.0-rc.3` に固定しています。サーバー本体とスキーマ生成はRC4を使用します。RC4ではD1 HTTPの既存migration履歴を誤読する[既知の不具合](https://github.com/drizzle-team/drizzle-orm/issues/5952)があり、2回目以降の自動デプロイが失敗するためです。新環境の `AUTH_SECRET` とGoogle OAuth設定のバックアップはGit対象外の `.local/anmm-v2-worker-secrets.json` に保管しています。
 
 Debug は別アプリ ID `dev.pexisgle.anmm.debug` を使用します。既定の接続先は本番です。開発データを書き込む場合は、アプリの接続先を専用の開発サーバーに変更してください。サーバーの自動テストは独立したローカル環境で実行します。
 
