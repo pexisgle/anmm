@@ -34,8 +34,8 @@
     "d1_databases": [
         {
             "binding": "DB",
-            "database_name": "anmm-db",
-            "database_id": "8d340af7-f1e4-4bd2-8c10-a9efd921b1c8"
+            "database_name": "anmm-db-v0-1",
+            "database_id": "dff6a5c2-faa4-46ed-ae77-717227e13810"
         }
     ],
     "kv_namespaces": [

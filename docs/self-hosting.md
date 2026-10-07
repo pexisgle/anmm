@@ -175,6 +175,8 @@ unset CLOUDFLARE_D1_TOKEN
 
 このプロジェクトのmigrationはDrizzleが管理します。既存の初期migrationを `db:migrate` で適用し、`wrangler d1 migrations apply` やSQLの手動コピーは使いません。migration用workspaceはD1 HTTP対応のORM / KitをRC3に固定しており、コマンドが自動でそのworkspaceを呼びます。
 
+v0.1.0ではD1のmigration履歴を新規登録用の初期版へ整理しています。以前のテスト版のD1には適用せず、新しいD1を作成してください。`wrangler.jsonc` のDB bindingの名前・IDと、migration用の `CLOUDFLARE_DATABASE_ID`（Workers Buildsの環境変数を含む）を新しいD1へ揃えてから、migrationとデプロイを実行します。旧D1は切り替え確認まで保持でき、旧端末は再登録が必要です。既存D1へ初期migrationを適用すると、`table accounts already exists` でデプロイが止まります。
+
 設定を検証し、Worker本体を配置します。
 
 ```sh
