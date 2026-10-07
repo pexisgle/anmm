@@ -216,7 +216,7 @@ TypeScript / JSON は [Biome](https://biomejs.dev/)、Kotlin / Gradle Kotlin DSL
 
 2026-10-06 のリリース監査修正後は、契約の再生成一致、Wrangler 型・TypeScript・Biome・サーバー143テスト、Android の Spotless・Lint（エラー0件、警告49件）・単体28件・計装89件・Debug APK生成が成功しています。Release APKも実際のFirebase設定とテスト用署名で生成し、Release単体28件とLintの成功を確認しました。公開用署名でのAPK生成・公開は未実施です。追加した回帰テストでは、同期の最終ページ取得後に入った通知を次の同期へ残すこと、本文がないコマンドをACKしないこと、通知チャンネルが使えないコマンドが後続処理を妨げないこと、Googleアカウントの切替と元アカウントの鍵復元、ローカル期限切れ後の完了済み端末承認の復旧、操作結果の再取得でも本文の保存期限を守ること、削除済みの1万件を超えるレコードが検索を妨げないことを確認しています。専用の新しいD1・KV・Workerを作成し、初期migrationとデプロイも成功しました。公開先のhealth、OAuthメタデータ、assetlinks、Google認証開始の302応答を確認しています。Google側に新環境のredirect URIを追加し、Googleのredirect_uri_mismatchが解消したことも確認しました。APKは公開していません。
 
-Firebaseプロジェクト `anmm-v2-pexisgle`（ANMM v2）を作成し、release / debugのAndroidアプリとSHA-256証明書を登録しました。GitHub Secret `GOOGLE_SERVICES_JSON`、Worker Secret `FCM_SERVICE_ACCOUNT_JSON`、ローカルの `google-services.json` を設定済みです。専用サービスアカウントにはFCM送信権限を付与し、Googleのvalidate-only送信APIで200を確認しました。専用Androidエミュレーターでも実際のFirebaseへの登録とアプリへのコールバック保存を確認しています。この実接続の一時テストは常設CIには含めません。公開用APKを使ったGoogleログイン・端末承認・MCP認可・Push受信の一連の確認は未実施です。
+Firebaseプロジェクト `anmm-pexisgle`（anmm）にrelease / debugのAndroidアプリとSHA-256証明書を登録しました。2026-10-07に旧Firebase環境から切り替え、旧プロジェクトは削除しました。GitHub Secret `GOOGLE_SERVICES_JSON`、Worker Secret `FCM_SERVICE_ACCOUNT_JSON`、ローカルの `google-services.json` を設定済みです。専用サービスアカウント `anmm-fcm@anmm-pexisgle.iam.gserviceaccount.com` にはFCM送信権限を付与し、Googleのvalidate-only送信APIで200を確認しました。旧Firebase環境では専用Androidエミュレーターで登録とコールバック保存を確認しています。新環境ではAndroid設定の処理とDebug APKビルドを確認済みです。この実接続の一時テストは常設CIには含めません。公開用APKを使ったGoogleログイン・端末承認・MCP認可・Push受信の一連の確認は未実施です。
 
 2026-10-05 の追加検証では、Wrangler 型と契約の再生成一致、サーバーの型チェック・Biome・142 テスト、Android の Debug ビルド・Spotless・Lint・45 単体テスト・69 計装テストが通っています。OpenAPI は実 REST ルーターから抽出した全仕様と一致し、公開エンドポイント・自動生成される入力制約・認証定義もテストしています。計装テストには生成モデルへの応答復元と不正な構造の拒否、保存処理の中断後の復旧、編集フォームの復元、回答済みレコードの未 ACK 表示、複数鳴動中に選んだアラームだけを停止する確認も含みます。本番公開と APK リリースは実施していません。
 
@@ -285,3 +285,5 @@ TODO の期限・優先度・リンク、メモ、通知の取得と送信、質
 位置情報は、AIが位置や移動履歴を参照して道案内などを行う用途を想定しています。現在の実装は、同期を有効にした端末が取得済みのおおよその位置を暗号化して送信し、MCPの `locations.get` で端末ごとの最新位置を返します。24時間より古い位置は新たに送信しません。継続的な位置取得や移動履歴を一覧取得するAPIは、まだ実装していません。
 
 設定の詳細は [Cloudflare の GitHub 連携](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)、[シークレット](https://developers.cloudflare.com/workers/configuration/secrets/)、[Android アプリ署名](https://developer.android.com/studio/publish/app-signing) を参照してください。
+
+2026-10-07の環境整理では、Worker `anmm` のGit連携を維持してD1・OAuth KV・Durable Objectを作り直しました。サーバー148テスト、GitHub CIのserver / android、新構成のCloudflare自動ビルド・migration・デプロイが成功しています。新Firebaseのrelease / debug設定をGitHub Secretとローカルへ反映し、Debug APKビルドとFCMのvalidate-only APIの200応答を確認しました。実端末でのGoogleログイン・MCP認可・Push受信は `anmm-test` で確認します。

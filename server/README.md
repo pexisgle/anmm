@@ -91,7 +91,7 @@ Node.js 22.5 以降の `node:sqlite` を使用します。初回は `server/` �
 
 今回の検証では、サーバー143テスト、Android単体28テスト、Android 16専用エミュレーター上の計装89テストが成功しました。型検査・Lint・整形、OpenAPI / Kotlin生成物の整合性、Workerのdry-run、Android Debugビルド、Firebaseの実設定とテスト用署名によるReleaseビルド・単体28件・Lintも成功しています。公開先のhealth、OAuthメタデータ、assetlinks、Googleへの認証開始を確認しました。Google側に新環境のredirect URIを追加し、redirect_uri_mismatchも解消しています。
 
-Firebaseプロジェクトは `anmm-v2-pexisgle`、送信用サービスアカウントは `anmm-v2-fcm@anmm-v2-pexisgle.iam.gserviceaccount.com` です。`roles/firebasecloudmessaging.admin` を付与し、FCMのvalidate-only送信APIで200を確認しています。Workerの `FCM_SERVICE_ACCOUNT_JSON` とGitHubの `GOOGLE_SERVICES_JSON` は設定済みです。Androidの専用エミュレーターでも実際のFirebaseへの登録とアプリへのコールバック保存が成功しました。OAuth / Google OIDC / FCMの完全な動作はHTTPを模擬したテストで確認しています。公開用APKでのGoogleログイン・端末承認・MCP認可・Push受信を通した実接続確認は未実施です。
+2026-10-07に旧Firebaseプロジェクトを削除して新環境へ切り替えました。Firebaseプロジェクトは `anmm-pexisgle`、送信用サービスアカウントは `anmm-fcm@anmm-pexisgle.iam.gserviceaccount.com` です。`roles/firebasecloudmessaging.admin` を付与し、FCMのvalidate-only送信APIで200を確認しています。Workerの `FCM_SERVICE_ACCOUNT_JSON` とGitHubの `GOOGLE_SERVICES_JSON` は設定済みです。旧Firebase環境ではAndroidの専用エミュレーターで登録とコールバック保存を確認しました。新環境ではrelease / debugアプリとSHA-256を登録し、Android設定の処理とDebug APKビルドを確認済みです。FCM送信用鍵のGit対象外バックアップは `.local/anmm-fcm-service-account.json` に保存しています。OAuth / Google OIDC / FCMの完全な動作はHTTPを模擬したテストで確認しています。公開用APKでのGoogleログイン・端末承認・MCP認可・Push受信を通した実接続確認は未実施です。
 
 ## v1.0.4-test のプレリリース
 
