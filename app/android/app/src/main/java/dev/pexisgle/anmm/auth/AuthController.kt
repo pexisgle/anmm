@@ -2,6 +2,7 @@ package dev.pexisgle.anmm.auth
 
 import android.net.Uri
 import dev.pexisgle.anmm.AnmmApplication
+import dev.pexisgle.anmm.BuildConfig
 import dev.pexisgle.anmm.crypto.KeyBundle
 import dev.pexisgle.anmm.crypto.KeyCrypto
 import dev.pexisgle.anmm.crypto.PairingCode
@@ -13,7 +14,7 @@ import dev.pexisgle.anmm.generated.models.Enroll
 import dev.pexisgle.anmm.generated.models.Enrollment
 import dev.pexisgle.anmm.generated.models.ResetEnrollment
 import dev.pexisgle.anmm.network.ApiError
-import dev.pexisgle.anmm.network.sameServer
+import dev.pexisgle.anmm.network.authLink
 import dev.pexisgle.anmm.network.serverOrigin
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -43,17 +44,8 @@ class AuthController(
                 .build()
         }
 
-    suspend fun action(uri: Uri): Pair<String, String>? {
-        val trusted =
-            sameServer(uri.toString(), app.api.origin()) &&
-                uri.path in listOf("/app/login", "/app/connect")
-        if (!trusted) return null
-        val action = if (uri.path == "/app/login") "login" else "connect"
-        val token =
-            uri.getQueryParameter(if (action == "login") "ticket" else "request") ?: return null
-        if (!Regex("[A-Za-z0-9_-]{43}").matches(token)) return null
-        return action to token
-    }
+    suspend fun action(uri: Uri): Pair<String, String>? =
+        authLink(uri.toString(), app.api.origin(), BuildConfig.APPLICATION_ID)
 
     suspend fun login(ticket: String): Unit =
         withContext(ioDispatcher) {

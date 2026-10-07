@@ -12,7 +12,11 @@
 
 位置情報はAIによる道案内や移動履歴の参照を想定した機能です。現在の `locations.get` は指定端末の最新位置を返します。Androidは取得済みのおおよその位置を暗号化して同期し、24時間より古い位置は新たに送信しません。継続的な位置取得や移動履歴を一覧取得するAPIは未実装です。
 
-接続先URLの変更は、プライバシーに関わるデータをセルフホスト先に保存するために必要です。別ドメインで運用する際のWorker設定、Google OAuth、Firebase、APKのApp Linksと署名証明書の設定は、[READMEのセルフホスト手順](../README.md#セルフホストで使う)を参照してください。
+接続先URLの変更は、プライバシーに関わるデータをセルフホスト先に保存するために必要です。新規環境への導入、Google OAuth、任意のFirebase Push、APKのApp Linksと署名、自動デプロイと配布の設定は、[セルフホストガイド](../docs/self-hosting.md)を参照してください。
+
+別ドメインへのGoogleログイン・MCP接続承認は、アプリIDをschemeにした `dev.pexisgle.anmm://callback/app/{action}` のリンクでも完了できます。HTTPSのApp Linksは既定ドメインで維持します。専用リンクにはサーバーの `PUBLIC_ORIGIN` と一度限りのticketまたは接続requestだけを含め、Androidは現在の接続先との一致を検証します。リンクから接続先を変更せず、ログインticketの交換には開始端末が持つverifier、MCP承認には所有者の端末署名、ブラウザーへの復帰には元のセッションを要求します。Chrome用のintentは `APP_ID` のpackageへ限定し、他ブラウザー用の専用schemeリンクも表示します。
+
+URL変更だけのセルフホストではPushを登録せず、起動・変更時と15分間隔の定期処理で同期します。AndroidのFirebase設定はビルド時の既定サーバーへ結び付け、別の接続先にはそのFIDを保存・送信しません。独自FirebaseのPushを使う場合は、そのプロジェクトとサーバーURLを組み込んだAPKを用意します。
 
 ## 構成
 

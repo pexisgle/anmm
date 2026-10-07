@@ -142,7 +142,15 @@ class SyncWorkerTest {
         overrideDependency(vault)
         overrideDependency(repo)
         overrideDependency(api)
-        push = PushRegistrationController(context, vault, api, app.state, testStores(context))
+        push =
+            PushRegistrationController(
+                context,
+                vault,
+                api,
+                app.state,
+                testStores(context),
+                firebaseOrigin = serverOrigin(vault.readBlocking()),
+            )
         overrideDependency(push)
     }
 
@@ -344,6 +352,21 @@ class SyncWorkerTest {
         assertNotNull(repo.dao.pending(row.recordKey))
         assertEquals(0L, repo.dao.get(row.recordKey)!!.serverVersion)
         assertNull(repo.dao.meta("cursor"))
+    }
+
+    @Test
+    fun aSelfHostedServerSyncsWithoutReceivingTheBuiltInFirebaseInstallationId() = runBlocking {
+        val otherServerPush =
+            PushRegistrationController(context, vault, api, app.state, testStores(context))
+        overrideDependency(otherServerPush)
+        val row = editMemo()
+        otherServerPush.register()
+        assertEquals("定期同期（15分間隔）", app.realtime.value)
+        assertFalse(otherServerPush.received("built-in-project-fid"))
+        otherServerPush.publishTarget()
+        assertEquals(ListenableWorker.Result.success(), worker().doWork())
+        assertEquals(1L, repo.dao.get(row.recordKey)!!.serverVersion)
+        assertFalse(paths.contains("/api/devices/current/push"))
     }
 
     @Test

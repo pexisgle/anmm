@@ -2,7 +2,7 @@
 
 Android の通知・TODO・メモ・アラーム・質問・レポートを同期し、ChatGPT から MCP 経由で読み書きするアプリです。Google ログインによる本人確認と、Android 端末による MCP 接続の承認を使用します。通常の同期本文は暗号化して保存します。MCP接続承認時に復号鍵をOAuthの暗号化されたpropsへ渡し、サーバーがリクエスト中に復号・読み書きします。生の復号鍵とOAuthトークンは永続保存しません。
 
-新環境の既定 URL は https://anmm.pexisgle.dev、MCP URL は https://anmm.pexisgle.dev/mcp です。プレリリースは `v1.0.5-test` です。Android アプリは `dev.pexisgle.anmm`、表示名は ANMM です。
+新環境の既定 URL は https://anmm.pexisgle.dev、MCP URL は https://anmm.pexisgle.dev/mcp です。プレリリースは `v1.0.6-test` です。Android アプリは `dev.pexisgle.anmm`、表示名は ANMM です。
 
 既存利用者はいないため、初回リリースは新規インストールと新規登録を対象とします。旧版からのデータ移行や互換 API は提供しません。
 
@@ -21,9 +21,9 @@ Android の通知・TODO・メモ・アラーム・質問・レポートを同�
 
 ### セルフホストで使う
 
-自分のCloudflare環境にWorker・D1・OAuth KV・Durable Objectを用意し、`server/wrangler.jsonc` のリソース、ドメイン、`PUBLIC_ORIGIN` を変更します。Google OAuthのリダイレクトURIは自分のサーバーの `/callback` を登録し、必要なシークレットと初期migrationを設定します。Pushを使う場合は、サーバーとAndroidで同じFirebase projectを指定します。
+専用コールバック対応版のAPKでは、セルフホスト先のURLを初期設定または設定画面に入力すると、Googleログイン・同期・MCP接続承認を使えます。接続先ごとの再ビルドは不要です。起動・変更時と15分間隔の定期処理で同期し、元のFirebaseプロジェクトの端末識別子はセルフホスト先へ送りません。独自FirebaseでPushを使う場合は、その設定を組み込んだ専用APKをビルドします。
 
-Androidのログインと接続承認はHTTPSのApp Linksを使います。配布APKの対象ホストは `anmm.pexisgle.dev` に固定されているため、別のドメインで運用する場合は `app/android/app/build.gradle.kts` の `SERVER_ORIGIN` と `appHost` を変更してAPKをビルドします。サーバーの `APP_ID` と `APP_CERT_SHA256` は、そのAPKのアプリIDと署名証明書に合わせてください。
+Cloudflareへの配置、Googleログイン、自動デプロイ、任意のPushと専用APKの配布手順は、[セルフホストガイド](docs/self-hosting.md)を参照してください。
 
 ロゴは「スマホの窓＋会話の吹き出し」を表すDIALOGマークです。深緑 `#236A60` とアイボリー `#E4F2E8` を使用します。サイト用SVGとGoogle OAuth用の120×120 PNGは `server/public/brand/` に保存し、Workers Static Assetsで配信します。Androidは同じ形のadaptive iconを使用し、Android 13以降の単色テーマにも対応します。Google OAuthのロゴはブランディング設定へアップロードし、Google側の確認・公開後に同意画面へ表示されます。所有権確認用の `server/public/google7e2b9d0150e97e7f.html` はGoogle指定の内容のまま配信し、確認状態を維持するため削除しません。Google Search Consoleの対象は `https://anmm.pexisgle.dev/` のURLプレフィックスです。2026-10-07にHTMLファイルによる所有権確認が完了しました。Google OAuthのブランディング検証と公開も完了し、管理画面でユーザーへの表示を確認しました。
 

@@ -1,6 +1,6 @@
 {
     "name": "@anmm/server",
-    "version": "1.0.5-test",
+    "version": "1.0.6-test",
     "private": true,
     "type": "module",
     "scripts": {

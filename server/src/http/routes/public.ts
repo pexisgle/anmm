@@ -37,7 +37,7 @@ publicRoutes.get('/', (c) =>
     page(
         c,
         'ANMM',
-        `<p>通知・TODO・メモを暗号化して保存し、ChatGPT接続中はサーバーで復号して読み書きします。</p><p><strong>v${APK_VERSION}</strong>（テスト版）</p><p><a href="/download/ANMM.apk">Android APKをダウンロード</a> · <a href="/download/SHA256SUMS">SHA256SUMS</a> · <a href="${RELEASE_URL}">GitHub Release</a></p><p>配布ファイルはGitHub Releasesから取得します。現在リポジトリは非公開のため、アクセス権のあるGitHubアカウントでのログインが必要です。</p><ol><li>ANMMをインストールし、接続先が ${escapeHtml(origin(c.env))} であることを確認してGoogleにログイン。自分で運用するサーバーを使う場合は、そのサーバー用のAPKで接続先URLを確認</li><li>初回は端末で鍵を生成してアカウントを初期化。追加端末はログイン後にQRで既存端末の承認を受けるか、復旧用の鍵を読み込む</li><li>復旧用の鍵ファイルを安全な場所に保存</li><li>ANMMの「設定」→「ChatGPTとの接続」でMCP URLをコピーし、同じAndroid端末のChatGPTに ${escapeHtml(origin(c.env))}/mcp をOAuth接続として追加。本人確認が必要な場合だけGoogleにログイン</li><li>ANMMで接続相手を確認し、「許可する」を押す。許可すると全機能を利用でき、設定からいつでも解除可能</li></ol><p>位置情報の同期は、AIが位置を参照して道案内などを行う用途を想定しています。現在は取得済みのおおよその最新位置を同期します。</p><p>再インストールで鍵を失い、既存端末や復旧ファイルがない場合は、Googleログイン後の初期設定で「アカウントをリセット」を選びます。ANMMの保存データと以前の全接続を削除して再登録します。登録後に新しい復旧ファイルを保管してください。</p><p><a href="/privacy">プライバシーポリシー</a></p>`,
+        `<p>通知・TODO・メモを暗号化して保存し、ChatGPT接続中はサーバーで復号して読み書きします。</p><p><strong>v${APK_VERSION}</strong>（テスト版）</p><p><a href="/download/ANMM.apk">Android APKをダウンロード</a> · <a href="/download/SHA256SUMS">SHA256SUMS</a> · <a href="${RELEASE_URL}">GitHub Release</a></p><p>配布ファイルはGitHub Releasesから取得します。現在リポジトリは非公開のため、アクセス権のあるGitHubアカウントでのログインが必要です。</p><ol><li>ANMMをインストールし、接続先が ${escapeHtml(origin(c.env))} であることを確認してGoogleにログイン。自分で運用するサーバーを使う場合は、初期設定または設定画面で接続先URLを変更。URL変更で使うセルフホスト先は定期同期で動作し、独自FirebaseのPushには専用APKが必要</li><li>初回は端末で鍵を生成してアカウントを初期化。追加端末はログイン後にQRで既存端末の承認を受けるか、復旧用の鍵を読み込む</li><li>復旧用の鍵ファイルを安全な場所に保存</li><li>ANMMの「設定」→「ChatGPTとの接続」でMCP URLをコピーし、同じAndroid端末のChatGPTに ${escapeHtml(origin(c.env))}/mcp をOAuth接続として追加。本人確認が必要な場合だけGoogleにログイン</li><li>ANMMで接続相手を確認し、「許可する」を押す。許可すると全機能を利用でき、設定からいつでも解除可能</li></ol><p>位置情報の同期は、AIが位置を参照して道案内などを行う用途を想定しています。現在は取得済みのおおよその最新位置を同期します。</p><p>再インストールで鍵を失い、既存端末や復旧ファイルがない場合は、Googleログイン後の初期設定で「アカウントをリセット」を選びます。ANMMの保存データと以前の全接続を削除して再登録します。登録後に新しい復旧ファイルを保管してください。</p><p><a href="/privacy">プライバシーポリシー</a></p>`,
     ),
 );
 publicRoutes.get('/privacy', (c) =>
@@ -74,12 +74,15 @@ publicRoutes.on(['GET', 'POST'], '/app/:action', (c) => {
     if (action !== 'connect' && action !== 'login') throw new HttpError(404, 'not_found');
     const param = action === 'connect' ? 'request' : 'ticket',
         value = v.parse(schemas.token, c.req.query(param));
-    const appUrl = new URL(`/app/${action}`, origin(c.env));
+    // App Links handle the built-in domain; this package-specific handoff also
+    // works for self-hosted domains. Android validates the selected HTTPS origin.
+    const appUrl = new URL(`${c.env.APP_ID}://callback/app/${action}`);
+    appUrl.searchParams.set('origin', origin(c.env));
     appUrl.searchParams.set(param, value);
-    const intent = `intent://${appUrl.host}${appUrl.pathname}${appUrl.search}#Intent;scheme=https;package=${c.env.APP_ID};end`;
+    const intent = `intent://${appUrl.host}${appUrl.pathname}${appUrl.search}#Intent;scheme=${appUrl.protocol.slice(0, -1)};package=${c.env.APP_ID};end`;
     return page(
         c,
         'ANMMを開く',
-        `<p>アプリでログインまたは接続の承認を完了してください。</p><a href="${escapeHtml(intent)}">アプリを開く</a>`,
+        `<p>アプリでログインまたは接続の承認を完了してください。</p><a href="${escapeHtml(intent)}">ANMMを開く</a><p>開かない場合は<a href="${escapeHtml(appUrl.href)}">別の方法で開く</a>を選んでください。ANMMの接続先が ${escapeHtml(origin(c.env))} になっている必要があります。</p>`,
     );
 });

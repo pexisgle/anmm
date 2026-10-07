@@ -10,6 +10,7 @@ import dev.pexisgle.anmm.data.LocalStores
 import dev.pexisgle.anmm.generated.models.PushRegistration
 import dev.pexisgle.anmm.network.Api
 import dev.pexisgle.anmm.network.serverOrigin
+import dev.pexisgle.anmm.network.serverUrl
 import dev.pexisgle.anmm.sync.AppState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ class PushRegistrationController(
     private val api: Api,
     private val state: AppState,
     private val stores: LocalStores,
+    private val firebaseOrigin: String = BuildConfig.SERVER_ORIGIN,
 ) {
     private val preferences = stores.push
     private val fidKey = stringPreferencesKey("fid")
@@ -29,7 +31,11 @@ class PushRegistrationController(
 
     suspend fun register() {
         val credentials = vault.read()
-        if (!vault.ready(credentials) || FirebaseApp.getApps(context).isEmpty()) {
+        if (
+            !vault.ready(credentials) ||
+                !matchesFirebase(credentials) ||
+                FirebaseApp.getApps(context).isEmpty()
+        ) {
             state.realtime.value = "定期同期（15分間隔）"
             return
         }
@@ -44,6 +50,7 @@ class PushRegistrationController(
 
     suspend fun received(fid: String): Boolean {
         val credentials = vault.read()
+        if (!matchesFirebase(credentials)) return false
         var needsUpload = false
         preferences.edit { values ->
             needsUpload = values[fidKey] != fid || values[bindingKey] != binding(credentials, fid)
@@ -55,9 +62,14 @@ class PushRegistrationController(
     private fun binding(credentials: VaultState, fid: String): String =
         serverOrigin(credentials) + ":" + credentials.deviceId + ":" + fid
 
+    // Firebase configuration belongs to the APK's built-in server. Do not send
+    // that project's installation ID to a server selected at runtime.
+    private fun matchesFirebase(credentials: VaultState): Boolean =
+        serverOrigin(credentials) == serverUrl(firebaseOrigin)
+
     suspend fun publishTarget() {
         val credentials = vault.read()
-        if (!vault.ready(credentials)) return
+        if (!vault.ready(credentials) || !matchesFirebase(credentials)) return
         val values = preferences.data.first()
         val fid = values[fidKey] ?: return
         val binding = binding(credentials, fid)

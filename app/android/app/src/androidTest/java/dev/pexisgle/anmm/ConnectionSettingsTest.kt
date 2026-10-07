@@ -296,6 +296,13 @@ class ConnectionSettingsTest {
         assertNull(AuthController(app).action(Uri.parse("anmm://login?ticket=$token")))
         assertNull(AuthController(app).action(Uri.parse("anmm://connect?request=$token")))
         assertNotNull(AuthController(app).action(Uri.parse("$old/app/login?ticket=$token")))
+        val callback =
+            Uri.parse("${BuildConfig.APPLICATION_ID}://callback/app/login")
+                .buildUpon()
+                .appendQueryParameter("origin", old)
+                .appendQueryParameter("ticket", token)
+                .build()
+        assertNotNull(AuthController(app).action(callback))
         assertNull(
             AuthController(app).action(Uri.parse("https://old.example/app/login?ticket=$token"))
         )
@@ -305,12 +312,24 @@ class ConnectionSettingsTest {
             runBlocking { AuthController(app).login(token) }
         }
         assertNull(AuthController(app).action(Uri.parse("$old/app/login?ticket=$token")))
+        assertNull(AuthController(app).action(callback))
         assertTrue(requests.isEmpty())
         assertEquals(
             next + "/auth/google/start",
             AuthController(app).startUrl().toString().substringBefore('?'),
         )
         assertEquals(next, app.vault.readBlocking().pendingOrigin)
+        assertNotNull(
+            AuthController(app)
+                .action(
+                    callback
+                        .buildUpon()
+                        .clearQuery()
+                        .appendQueryParameter("origin", next)
+                        .appendQueryParameter("ticket", token)
+                        .build()
+                )
+        )
     }
 
     @Test
