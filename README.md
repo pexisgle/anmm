@@ -54,6 +54,8 @@ Android の `dev.pexisgle.anmm` 配下は `auth`、`crypto`、`data`、`network`
 
 新しい処理は所属する機能のフォルダへ追加します。小さな関連モデルや共通 UI 部品は同じファイルにまとめ、画面、保存処理、通信のライフサイクルが異なるものは分けます。生成物は直接編集しません。
 
+2026-10-07の既定URL変更では、サーバー148テスト、契約生成の一致、Wrangler型・TypeScript・Biome、Android Debug APK・AndroidTest APK生成・品質チェックを確認しました。`anmm.pexisgle.dev` は現行Workerへ接続し、healthの200、既定ドメインを使うOAuthメタデータ、最新GitHub Releaseへのダウンロード転送を確認しています。Google OAuthクライアントの戻り先も同ドメインの `/callback` に更新しました。
+
 ## 自動デプロイとリリース
 
 サーバーはCloudflare Workers Buildsで `pexisgle/anmm` の `main` と連携します。更新ごとにサーバーの検証とD1 migrationを実行し、`anmm-server-v2` を `anmm.pexisgle.dev` へデプロイします。プレビューブランチのビルドは無効です。Android APK は GitHub Actions の `Release Android` が `vMAJOR.MINOR.PATCH` または `vMAJOR.MINOR.PATCH-test` タグから生成し、GitHub Release に `ANMM.apk` と `SHA256SUMS` を公開します。`-test`などの接尾辞があるタグはプレリリースとして公開します。
