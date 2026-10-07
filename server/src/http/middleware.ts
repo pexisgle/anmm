@@ -18,6 +18,7 @@ export function configureMiddleware<E extends HttpEnv>(app: Hono<E>) {
             referrerPolicy: 'no-referrer',
             contentSecurityPolicy: {
                 defaultSrc: ["'none'"],
+                imgSrc: ["'self'"],
                 styleSrc: ["'unsafe-inline'"],
                 baseUri: ["'none'"],
                 frameAncestors: ["'none'"],

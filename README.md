@@ -25,6 +25,8 @@ Android の通知・TODO・メモ・アラーム・質問・レポートを同�
 
 Androidのログインと接続承認はHTTPSのApp Linksを使います。配布APKの対象ホストは `anmm.pexisgle.dev` に固定されているため、別のドメインで運用する場合は `app/android/app/build.gradle.kts` の `SERVER_ORIGIN` と `appHost` を変更してAPKをビルドします。サーバーの `APP_ID` と `APP_CERT_SHA256` は、そのAPKのアプリIDと署名証明書に合わせてください。
 
+ロゴは「スマホの窓＋会話の吹き出し」を表すDIALOGマークです。深緑 `#236A60` とアイボリー `#E4F2E8` を使用します。サイト用SVGとGoogle OAuth用の120×120 PNGは `server/public/brand/` に保存し、Workers Static Assetsで配信します。Androidは同じ形のadaptive iconを使用し、Android 13以降の単色テーマにも対応します。Google OAuthのロゴはブランディング設定へアップロードし、Google側の確認・公開後に同意画面へ表示されます。
+
 ## 構成
 
 | パス | 内容 |

@@ -3,6 +3,9 @@
     "name": "anmm",
     "account_id": "e088c4f79bf1b3a367085f04793d3651",
     "main": "src/index.ts",
+    "assets": {
+        "directory": "./public"
+    },
     "compatibility_date": "2026-10-01",
     "compatibility_flags": [
         "nodejs_compat",
