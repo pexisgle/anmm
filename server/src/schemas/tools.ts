@@ -40,8 +40,7 @@ export function registerTools(schemas: Record<string, v.GenericSchema>): Tool[] 
         const retryable = write && !name.startsWith('operations.');
         schemas[`tool.${name}`] = object(properties, true);
         const mcpProperties: v.ObjectEntries = { ...properties };
-        if (retryable)
-            mcpProperties.request_id = name === 'notifications.send' ? uuid : optional(uuid);
+        if (retryable) mcpProperties.request_id = optional(uuid);
         schemas[`mcp.${name}`] = object(mcpProperties, true);
         const targetKind = (
             {
@@ -70,10 +69,16 @@ export function registerTools(schemas: Record<string, v.GenericSchema>): Tool[] 
         },
     );
     tool('operations.list', 'List recent completed server operations.', { limit });
-    tool('devices.list', 'List registered Android devices.', {});
-    tool('locations.get', 'Read the last synchronized approximate device location.', {
-        device_id: optional(uuid),
-    });
+    tool(
+        'devices.list',
+        'List active Android devices in setup completion order. The first is the Primary device used by alarms when device_id is omitted.',
+        {},
+    );
+    tool(
+        'locations.get',
+        'Read the latest synchronized approximate location for each active Android device. Returns an array ordered by device ID; devices without a location are omitted.',
+        {},
+    );
     tool('notifications.list', 'List collected notifications.', {
         limit,
         offset: def(int(), 0),
@@ -89,12 +94,6 @@ export function registerTools(schemas: Record<string, v.GenericSchema>): Tool[] 
     });
     tool('notifications.get', 'Get one notification.', idInput);
     tool('notifications.dismiss', 'Dismiss a notification on its source device.', idInput, true);
-    tool(
-        'notifications.send',
-        'Queue an encrypted notification for your active Android device and send an FCM sync hint. queued is durable acceptance, not delivery.',
-        { device_id: uuid, title: required, body: str() },
-        true,
-    );
     tool('tasks.create', 'Create a TODO task with an optional HTTP/HTTPS url.', fields, true);
     tool(
         'tasks.update',
@@ -119,7 +118,7 @@ export function registerTools(schemas: Record<string, v.GenericSchema>): Tool[] 
     tool('memos.list', 'List recent memos.', { limit });
     tool(
         'alarms.create',
-        'Create an Android alarm. auto mode: priority 0 = notification only, 1 = vibration only, 2/3 = sound and vibration. Explicit alert_mode overrides priority.',
+        'Create an Android alarm on device_id or, when omitted, the Primary device (the earliest setup-completed active device). Use alert_mode notification for a notification-only reminder. auto mode: priority 0 = notification only, 1 = vibration only, 2/3 = sound and vibration. Explicit alert_mode overrides priority.',
         { device_id: optional(uuid), ...alarmFields },
         true,
     );
@@ -134,13 +133,12 @@ export function registerTools(schemas: Record<string, v.GenericSchema>): Tool[] 
     tool('alarms.delete', 'Cancel an alarm.', idInput, true);
     tool(
         'questions.create',
-        'Ask an asynchronous question; later retrieve its answer.',
+        'Ask an asynchronous question shared by all Android devices. Any device can answer; the answer is shared. Later retrieve its answer.',
         {
             prompt: required,
             options,
             selection_mode: def(mode, 'single'),
             allow_text: bool(),
-            target_device_id: def(nullable(uuid), null),
             expires_at: def(nullable(int(1)), null),
         },
         true,

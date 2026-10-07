@@ -7,14 +7,23 @@ import { APP_VERSION } from '../src/version';
 import { base } from './helpers';
 
 it('applies fresh generated migration containing only keyless account and device metadata', async () => {
-    expect(env.TEST_MIGRATIONS.map((row) => row.name)).toEqual(['20261006005005_initial']);
+    expect(env.TEST_MIGRATIONS.map((row) => row.name)).toEqual([
+        expect.stringMatching(/^\d{14}_initial$/),
+    ]);
     const columns = async (table: SQLiteTable) => {
         // Selecting every declared column verifies that the generated migration can serve this schema.
         await db(env).select().from(table).limit(1).all();
         return Object.keys(getTableColumns(table));
     };
     expect(await columns(accounts)).toEqual(['owner_id', 'key_id', 'signing_public', 'mcp_epoch']);
-    expect(await columns(devices)).toEqual(['id', 'owner_id', 'token_hash', 'state', 'revoked']);
+    expect(await columns(devices)).toEqual([
+        'id',
+        'owner_id',
+        'token_hash',
+        'state',
+        'revoked',
+        'activation_order',
+    ]);
     expect(await columns(records)).not.toContain('data');
     expect(await columns(operations)).toContain('result');
 });

@@ -2,11 +2,6 @@ package dev.pexisgle.anmm.data
 
 import kotlinx.serialization.json.*
 
-const val INTERNAL_NOTIFICATION_PREFIX = "anmm:"
-
-fun JsonObject.isInternalNotification() =
-    string("source_key").startsWith(INTERNAL_NOTIFICATION_PREFIX)
-
 fun JsonObject.string(name: String): String = this[name]?.jsonPrimitive?.contentOrNull ?: ""
 
 fun JsonObject.long(name: String): Long = this[name]?.jsonPrimitive?.longOrNull ?: 0

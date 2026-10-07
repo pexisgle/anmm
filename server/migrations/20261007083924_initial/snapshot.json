@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "9f5a2e1b-707c-48ec-ae32-be089ce6b047",
+  "id": "5e3cb365-efdd-45bd-83a1-51db32e02850",
   "prevIds": [
     "00000000-0000-0000-0000-000000000000"
   ],
@@ -409,6 +409,16 @@
       "default": "0",
       "generated": null,
       "name": "revoked",
+      "entityType": "columns",
+      "table": "devices"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "activation_order",
       "entityType": "columns",
       "table": "devices"
     },
@@ -1361,6 +1371,24 @@
     {
       "columns": [
         {
+          "value": "owner_id",
+          "isExpression": false
+        },
+        {
+          "value": "activation_order",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "name": "device_activation_order",
+      "entityType": "indexes",
+      "table": "devices"
+    },
+    {
+      "columns": [
+        {
           "value": "state",
           "isExpression": false
         },
@@ -1522,6 +1550,18 @@
     {
       "value": "\"revoked\" IN (0,1)",
       "name": "device_revoked",
+      "entityType": "checks",
+      "table": "devices"
+    },
+    {
+      "value": "\"activation_order\" > 0",
+      "name": "device_activation_positive",
+      "entityType": "checks",
+      "table": "devices"
+    },
+    {
+      "value": "\"state\" != 'active' OR \"activation_order\" IS NOT NULL",
+      "name": "device_active_order",
       "entityType": "checks",
       "table": "devices"
     },

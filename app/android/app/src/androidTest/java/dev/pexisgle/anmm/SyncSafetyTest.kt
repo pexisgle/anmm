@@ -612,21 +612,73 @@ class SyncSafetyTest {
         }
 
     @Test
-    fun targetedCommandIsEncryptedForCorrectDeviceAndBoundToCommandContext(): Unit = runBlocking {
-        val secret = "private-targeted-message-${UUID.randomUUID()}"
-        val row =
+    fun sharedQuestionCanBeAnsweredOnEitherDeviceAndConvergesAfterSync(): Unit = runBlocking {
+        val question =
             first.repo.edit(
-                "notification",
+                "question",
                 fields =
                     fields(
-                        "source_device_id" to JsonPrimitive(second.deviceId),
-                        "source_key" to JsonPrimitive(secret),
-                        "package_name" to JsonPrimitive("dev.pexisgle.anmm"),
-                        "title" to JsonPrimitive(secret),
-                        "body" to JsonPrimitive("body $secret"),
-                        "posted_at" to JsonPrimitive(System.currentTimeMillis()),
+                        "prompt" to JsonPrimitive("全端末で共有する質問"),
+                        "allow_text" to JsonPrimitive(true),
+                        "status" to JsonPrimitive("pending"),
                     ),
-                action = "notify",
+            )
+        val (created, mutation) = prepare(first, question)
+        assertEquals(2, mutation["commands"]!!.jsonArray.size)
+        val initial = record(mutation)
+        app.sync.applyJsonPage(
+            page(1, listOf(sequence(initial, 1)), listOf(accepted(initial))),
+            listOf(created),
+            0,
+        )
+        select(second)
+        app.sync.applyJsonPage(page(1, listOf(sequence(initial, 1))), emptyList(), 0)
+        for (client in listOf(first, second)) {
+            assertEquals(
+                listOf(question.id),
+                client.repo.dao.questionsForNotice(System.currentTimeMillis()).map { it.id },
+            )
+            assertFalse(
+                client.repo
+                    .parsed(client.repo.dao.get(question.recordKey)!!)
+                    .containsKey("target_device_id")
+            )
+        }
+        second.repo.answer(question.id, emptyList(), "2台目からの回答")
+        val (answered, answerMutation) = prepare(second, second.repo.dao.get(question.recordKey)!!)
+        val confirmed = record(answerMutation)
+        app.sync.applyJsonPage(
+            page(2, listOf(sequence(confirmed, 2)), listOf(accepted(confirmed))),
+            listOf(answered),
+            1,
+        )
+        select(first)
+        app.sync.applyJsonPage(page(2, listOf(sequence(confirmed, 2))), emptyList(), 1)
+        for (client in listOf(first, second)) {
+            val data = client.repo.parsed(client.repo.dao.get(question.recordKey)!!)
+            assertEquals("answered", data.string("status"))
+            assertEquals("2台目からの回答", data["answer"]!!.jsonObject.string("text"))
+            assertEquals(second.deviceId, data["answer"]!!.jsonObject.string("device_id"))
+            assertTrue(client.repo.dao.questionsForNotice(System.currentTimeMillis()).isEmpty())
+            assertTrue(client.repo.dao.answers().isEmpty())
+        }
+        first.repo.answer(question.id, emptyList(), "上書きしない")
+        assertNull(first.repo.dao.pending(question.recordKey))
+    }
+
+    @Test
+    fun targetedCommandIsEncryptedForCorrectDeviceAndBoundToCommandContext(): Unit = runBlocking {
+        val secret = "private-targeted-alarm-${UUID.randomUUID()}"
+        val row =
+            first.repo.edit(
+                "alarm",
+                fields =
+                    fields(
+                        "device_id" to JsonPrimitive(second.deviceId),
+                        "label" to JsonPrimitive(secret),
+                        "trigger_at" to JsonPrimitive(System.currentTimeMillis() + 60000),
+                        "alert_mode" to JsonPrimitive("notification"),
+                    ),
                 target = second.deviceId,
             )
         val (sent, mutation) = prepare(first, row)
@@ -661,8 +713,8 @@ class SyncSafetyTest {
             )
         assertEquals(
             fields(
-                "action" to JsonPrimitive("notify"),
-                "kind" to JsonPrimitive("notification"),
+                "action" to JsonPrimitive("refresh"),
+                "kind" to JsonPrimitive("alarm"),
                 "id" to JsonPrimitive(row.id),
                 "target_device_id" to JsonPrimitive(second.deviceId),
             ),
@@ -685,7 +737,7 @@ class SyncSafetyTest {
                 second.vault.requireKeyBlocking(),
                 state.expectedKeyId!!,
                 owner,
-                "notification",
+                "alarm",
                 row.id,
                 1,
                 sent.operationId,
@@ -693,8 +745,8 @@ class SyncSafetyTest {
             )
         }
         val accountRecord = second.repo.decryptBlocking(record(mutation))["data"]!!.jsonObject
-        assertEquals(second.deviceId, accountRecord.string("source_device_id"))
-        assertEquals(secret, accountRecord.string("title"))
+        assertEquals(second.deviceId, accountRecord.string("device_id"))
+        assertEquals(secret, accountRecord.string("label"))
         assertEquals(sent.commandsJson, first.repo.dao.pending(row.recordKey)!!.commandsJson)
         assertEquals(
             mutation.toString(),

@@ -140,6 +140,8 @@ Google Cloud Consoleでプロジェクトを作るか選び、Google Auth Platfo
 
 ## 5. シークレット・D1 migrationを設定してデプロイする
 
+端末指定を簡素化した版では、D1 migrationとAndroid Roomスキーマを新規登録用の初期版に再生成しています。以前の版のDB・端末データは引き継げません。この版の導入には新しいD1とAndroidの新規インストール・登録を使い、以前のD1へ初期migrationを適用しないでください。
+
 まず、この環境専用の `AUTH_SECRET` を生成し、Git対象外のファイルに保存します。
 
 ```sh

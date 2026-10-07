@@ -107,7 +107,7 @@ export const requestSchemas = {
     }),
     clearCommand: object(
         {
-            action: enumeration(['refresh', 'dismiss', 'notify']),
+            action: enumeration(['refresh', 'dismiss']),
             kind,
             id: uuid,
             target_device_id: uuid,

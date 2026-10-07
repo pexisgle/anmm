@@ -10,7 +10,7 @@
 
 ## 位置情報とセルフホスト
 
-位置情報はAIによる道案内や移動履歴の参照を想定した機能です。現在の `locations.get` は指定端末の最新位置を返します。Androidは取得済みのおおよその位置を暗号化して同期し、24時間より古い位置は新たに送信しません。継続的な位置取得や移動履歴を一覧取得するAPIは未実装です。
+位置情報はAIによる道案内や移動履歴の参照を想定した機能です。現在の `locations.get` は有効な全端末の最新位置を端末ID順の配列で返します。位置がない端末は含めず、該当なしは空配列です。Androidは取得済みのおおよその位置を暗号化して同期し、24時間より古い位置は新たに送信しません。継続的な位置取得や移動履歴を一覧取得するAPIは未実装です。
 
 接続先URLの変更は、プライバシーに関わるデータをセルフホスト先に保存するために必要です。新規環境への導入、Google OAuth、任意のFirebase Push、APKのApp Linksと署名、自動デプロイと配布の設定は、[セルフホストガイド](../docs/self-hosting.md)を参照してください。
 
@@ -50,7 +50,11 @@ Cloudflare OAuth provider は token 由来の鍵で props の復号鍵を AES-KW
 
 `PUT /api/devices/current/push {fid}` は端末 token で認証した本人の有効な端末だけを更新します。FID は一意で、他端末からの付け替えを拒否します。DELETE、logout、FCM の `UNREGISTERED` で対象を消去します。送信エラー時の消去は FID も照合し、更新済みの新しい FID を消しません。
 
-`notifications.send` は `device_id`、`title`、`body`、UUID の `request_id` を必須とし、有効な接続の許可だけを要求します。通知レコード、暗号化コマンド、操作結果を一括確定し、`{operation_id, record, delivery:'queued'}` を返します。同じ要求 ID の再送は初回結果を返し、コマンドやヒントを増やしません。成功は保存完了を意味し、端末で表示済みという意味ではありません。
+MCPで時刻を指定した通知を作る場合は `alarms.create` に `alert_mode: "notification"` と未来の `trigger_at` を渡します。単独の通知送信ツールは提供しません。`device_id` は任意で、省略すると最初に設定を完了した有効端末（Primary端末）を使います。無効になれば次に古い有効端末へ切り替わります。既存アラームの端末は変更しません。`devices.list` は設定完了順です。同期APIの端末一覧は端末ID順のままです。
+
+通知取得の `source_device_id` は任意で、省略時は全端末分を返します。質問・回答は全端末で共有し、質問本文には宛先端末を持ちません。回答元端末IDと暗号化配送コマンドの宛先IDは内部情報として保持します。
+
+D1の `devices.activation_order` は所有者ごとの設定完了順です。有効化と同じD1 batch内のUPDATEで連番を確定し、失効した端末の順序も保持します。承認待ち端末には順序を付けません。D1 migrationとAndroid Roomスキーマは新規環境用の初期版に再生成しています。旧環境・旧端末データの移行は提供しません。
 
 google-auth-library の JWT client に RS256 assertion とサービス token のキャッシュを任せ、宛先は公式 OAuth / FCM endpoint に固定します。HTTP v1 に送る data は `{type:'sync_hint'}` のみ、Android priority は normal、collapse key は `anmm-sync` です。timeout や不正な成功応答では acceptance が不明なので自動的に再送しません。FCM 失敗で確定済み操作を巻き戻しません。
 

@@ -102,18 +102,44 @@ describe('server-side encrypted MCP', () => {
         expect(report.report_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
         expect(await exec('reports.get', { id: report.id })).toEqual(report);
         expect(await exec('reports.list', { report_date: report.report_date })).toHaveLength(1);
-        expect(await exec('locations.get')).toBeNull();
-        const delivery = await exec('notifications.send', {
-            device_id: f.device.device_id,
+        expect(await exec('locations.get')).toEqual([]);
+        const notificationId = crypto.randomUUID(),
+            mutation = crypto.randomUUID();
+        const notification = {
+            created_at: Date.now(),
+            updated_at: Date.now(),
+            deleted_at: null,
+            source_device_id: f.device.device_id,
+            source_key: 'os-notification',
+            package_name: 'mail',
+            app_name: 'Mail',
             title: 'secret title',
             body: 'needle',
-        });
-        const notification = delivery.record;
-        expect(delivery.delivery).toBe('queued');
+            posted_at: Date.now(),
+            dismissed_at: null,
+        };
+        await new Store(bindings, f.auth).write(
+            'notification',
+            notificationId,
+            await sealContent(
+                f.master,
+                {
+                    owner: f.auth.ownerId,
+                    kind: 'notification',
+                    id: notificationId,
+                    version: 1,
+                    mutation,
+                    keyId: f.auth.keyId,
+                },
+                notification,
+            ),
+            0,
+            mutation,
+        );
         expect(await exec('notifications.list')).toHaveLength(1);
         expect(await exec('notifications.search', { query: 'NEEDLE' })).toHaveLength(1);
-        expect(await exec('notifications.get', { id: notification.id })).toEqual(notification);
-        await exec('notifications.dismiss', { id: notification.id });
+        expect(await exec('notifications.get', { id: notificationId })).toMatchObject(notification);
+        await exec('notifications.dismiss', { id: notificationId });
         expect(await exec('notifications.list')).toEqual([]);
         expect(await exec('notifications.list', { include_dismissed: true })).toHaveLength(1);
         const response = await api('sync', f.device.device_token, {
@@ -238,10 +264,12 @@ describe('server-side encrypted MCP', () => {
         ]);
         await client.batch([statements[0]!, ...statements.slice(1)]);
         expect(((await f.executor.execute('devices.list', {})) as any[])[0].name).toBe('Android');
-        expect(await f.executor.execute('locations.get', {})).toMatchObject({
-            latitude: 35,
-            longitude: 139,
-        });
+        expect(await f.executor.execute('locations.get', {})).toMatchObject([
+            {
+                latitude: 35,
+                longitude: 139,
+            },
+        ]);
         expect(
             (
                 (await f.executor.execute('notifications.search', {

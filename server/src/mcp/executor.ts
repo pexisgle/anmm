@@ -205,7 +205,7 @@ export class ServerMcpExecutor {
         }
     }
     private async target(id?: string) {
-        const devices = await this.store.deviceIds();
+        const devices = await this.store.deviceIds(undefined, true);
         const target = id || devices[0];
         if (!target || !devices.includes(target)) throw new HttpError(404, 'device_not_found');
         return target;
@@ -279,9 +279,7 @@ export class ServerMcpExecutor {
                     ? data.source_device_id
                     : kind === 'alarm' || kind === 'location'
                       ? data.device_id
-                      : kind === 'question'
-                        ? data.target_device_id
-                        : null);
+                      : null);
             const recipients = await this.store.deviceIds(recipient);
             if (recipients.length > 256) throw new HttpError(400, 'too_many_commands');
             const commands: OpaqueCommand[] = [];
@@ -311,10 +309,7 @@ export class ServerMcpExecutor {
                     ),
                 });
             }
-            const output =
-                tool === 'notifications.send'
-                    ? { operation_id: op, record: { id, version, ...data }, delivery: 'queued' }
-                    : { id, version, ...data };
+            const output = { id, version, ...data };
             this.checkSize(output);
             const result = JSON.stringify(
                 await sealContent(this.master, resultContext(this.auth, op), output),
@@ -345,7 +340,7 @@ export class ServerMcpExecutor {
         };
         const mutate = async (kind: Kind, fields: Data, action = 'refresh', extra: Data = {}) => {
             const prior = await this.get(kind, input.id);
-            const device = prior.data.device_id || prior.data.target_device_id;
+            const device = prior.data.device_id;
             if (device) await this.target(device);
             return put(kind, fields, prior, action, device, extra);
         };
@@ -370,17 +365,24 @@ export class ServerMcpExecutor {
         switch (tool) {
             case 'devices.list': {
                 const rows = [];
-                for (const id of await this.store.deviceIds())
+                for (const id of await this.store.deviceIds(undefined, true))
                     rows.push(present(await this.get('device', id)));
                 value = rows;
                 break;
             }
             case 'locations.get': {
-                const device = await this.target(input.device_id);
-                value = (await this.list('location'))
-                    .filter((r) => active(r) && r.data.device_id === device)
-                    .sort((a, b) => b.data.captured_at - a.data.captured_at)[0];
-                value = value ? present(value as ClearRecord) : null;
+                const devices = await this.store.deviceIds();
+                const latest = new Map<string, ClearRecord>();
+                for (const row of await this.list('location')) {
+                    if (!active(row) || !devices.includes(row.data.device_id)) continue;
+                    const prior = latest.get(row.data.device_id);
+                    if (!prior || row.data.captured_at > prior.data.captured_at)
+                        latest.set(row.data.device_id, row);
+                }
+                value = devices.flatMap((id) => {
+                    const row = latest.get(id);
+                    return row ? [present(row)] : [];
+                });
                 break;
             }
             case 'notifications.list':
@@ -424,23 +426,6 @@ export class ServerMcpExecutor {
                 );
                 break;
             }
-            case 'notifications.send':
-                value = await put(
-                    'notification',
-                    {
-                        title: input.title,
-                        body: input.body,
-                        source_device_id: await this.target(input.device_id),
-                        source_key: `anmm:${recordId(op, 'source')}`,
-                        package_name: 'dev.pexisgle.anmm',
-                        app_name: '',
-                        posted_at: now,
-                        dismissed_at: null,
-                    },
-                    undefined,
-                    'notify',
-                );
-                break;
             case 'tasks.create':
                 value = await put('task', { ...input, completed_at: null });
                 break;
@@ -513,7 +498,6 @@ export class ServerMcpExecutor {
                     throw new HttpError(400, 'invalid_question');
                 if (input.expires_at !== null && input.expires_at <= now)
                     throw new HttpError(400, 'invalid_question');
-                if (input.target_device_id) await this.target(input.target_device_id);
                 value = await put('question', { ...input, status: 'pending', answer: null });
                 break;
             case 'questions.cancel': {

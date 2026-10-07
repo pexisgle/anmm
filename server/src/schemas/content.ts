@@ -63,7 +63,6 @@ export const contentSchemas = {
             options,
             selection_mode: def(mode, 'single'),
             allow_text: bool(),
-            target_device_id: def(nullable(uuid), null),
             status,
             expires_at: timeNull(),
             answer: def(

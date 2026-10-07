@@ -15,7 +15,6 @@ import dev.pexisgle.anmm.alarm.alarmMode
 import dev.pexisgle.anmm.alarm.alarmModeLabel
 import dev.pexisgle.anmm.crypto.KeyCrypto
 import dev.pexisgle.anmm.data.LocalRecord
-import dev.pexisgle.anmm.data.isInternalNotification
 import dev.pexisgle.anmm.data.long
 import dev.pexisgle.anmm.data.string
 import dev.pexisgle.anmm.network.taskLinkIntent
@@ -42,14 +41,12 @@ object Notice {
     const val TASK_CHANNEL = "tasks"
     const val QUESTION_CHANNEL = "questions"
     const val REPORT_CHANNEL = "reports"
-    const val MESSAGE_CHANNEL = "messages"
     const val ALARM_CHANNEL = "alarms"
     const val ALARM_NOTICE_CHANNEL = "alarms_notice_v4"
     const val ALARM_RING_CHANNEL = "alarms_ringing_v4"
     const val CONTENT_GROUP = "anmm.content"
     const val QUESTION_GROUP = "anmm.questions"
     const val REPORT_GROUP = "anmm.reports"
-    const val MESSAGE_GROUP = "anmm.messages"
     const val ALARM_GROUP = "anmm.alarms"
     const val ALARM_SUMMARY_TAG = "alarm-summary"
     private val mutex = Mutex()
@@ -63,7 +60,6 @@ object Notice {
                 CONTENT_GROUP to "TODO / メモ",
                 QUESTION_GROUP to "質問",
                 REPORT_GROUP to "レポート",
-                MESSAGE_GROUP to "通常通知",
                 ALARM_GROUP to "アラーム",
             )
             .forEach { (id, name) ->
@@ -73,7 +69,6 @@ object Notice {
                 Triple(TASK_CHANNEL, "TODO / メモ", NotificationManager.IMPORTANCE_HIGH),
                 Triple(QUESTION_CHANNEL, "回答待ちの質問", NotificationManager.IMPORTANCE_HIGH),
                 Triple(REPORT_CHANNEL, "レポート", NotificationManager.IMPORTANCE_DEFAULT),
-                Triple(MESSAGE_CHANNEL, "ChatGPTからの通知", NotificationManager.IMPORTANCE_DEFAULT),
                 Triple(ALARM_CHANNEL, "アラーム", NotificationManager.IMPORTANCE_HIGH),
             )
             .forEach { (id, name, importance) ->
@@ -84,7 +79,6 @@ object Notice {
                                 TASK_CHANNEL -> CONTENT_GROUP
                                 QUESTION_CHANNEL -> QUESTION_GROUP
                                 REPORT_CHANNEL -> REPORT_GROUP
-                                MESSAGE_CHANNEL -> MESSAGE_GROUP
                                 else -> ALARM_GROUP
                             }
                         description =
@@ -93,7 +87,7 @@ object Notice {
                                 QUESTION_CHANNEL -> "選択肢・文字入力で回答できる質問"
                                 REPORT_CHANNEL -> "詳細を開いて読めるレポート"
                                 ALARM_CHANNEL -> "登録した時刻に鳴るアラーム"
-                                else -> "ChatGPTが端末へ送った通知"
+                                else -> "登録した時刻に鳴るアラーム"
                             }
                         setShowBadge(id != TASK_CHANNEL)
                         lockscreenVisibility = Notification.VISIBILITY_PRIVATE
@@ -196,9 +190,7 @@ object Notice {
             NotificationManagerCompat.from(context).notify(tag, ITEM_ID, notification)
             when (notification.group) {
                 ALARM_GROUP -> refreshAlarmGroup(context)
-
-                REPORT_GROUP,
-                MESSAGE_GROUP -> refreshNotificationGroups(context)
+                REPORT_GROUP -> refreshNotificationGroups(context)
             }
         } catch (_: SecurityException) {}
     }
@@ -325,31 +317,23 @@ object Notice {
         return builder.build()
     }
 
-    internal fun message(context: Context, item: RecordItem): Notification {
+    internal fun report(context: Context, item: RecordItem): Notification {
         val data = item.data
-        val report = item.row.kind == "report"
-        val title =
-            if (report) "[${severityLabel(data.string("severity"))}] ${item.title}" else item.title
-        val body =
-            if (report) {
-                data.string("summary").ifBlank { data.string("body_markdown").take(240) }
-            } else {
-                data.string("body")
-            }
-        val builder =
-            base(context, if (report) REPORT_CHANNEL else MESSAGE_CHANNEL, item.row.kind, item.id)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setSubText(if (report) "レポート · ${data.string("report_date")}" else "ChatGPTからの通知")
-                .setWhen(data.long("created_at"))
-                .setShowWhen(true)
-                .setAutoCancel(true)
-                .setGroup(if (report) REPORT_GROUP else MESSAGE_GROUP)
-                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-                .setDeleteIntent(action(context, "group-notice-dismiss", item.id))
-                .setCategory(NotificationCompat.CATEGORY_STATUS)
-        return builder.build()
+        val title = "[${severityLabel(data.string("severity"))}] ${item.title}"
+        val body = data.string("summary").ifBlank { data.string("body_markdown").take(240) }
+        return base(context, REPORT_CHANNEL, item.row.kind, item.id)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setSubText("レポート · ${data.string("report_date")}")
+            .setWhen(data.long("created_at"))
+            .setShowWhen(true)
+            .setAutoCancel(true)
+            .setGroup(REPORT_GROUP)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setDeleteIntent(action(context, "group-notice-dismiss", item.id))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .build()
     }
 
     fun fullScreenAllowed(context: Context) =
@@ -408,14 +392,6 @@ object Notice {
     fun refreshNotificationGroups(context: Context) {
         refreshAlarmGroup(context)
         refreshGroup(context, REPORT_GROUP, "report-summary", REPORT_CHANNEL, "report", "レポート")
-        refreshGroup(
-            context,
-            MESSAGE_GROUP,
-            "message-summary",
-            MESSAGE_CHANNEL,
-            "notification",
-            "通常通知",
-        )
     }
 
     private fun refreshGroup(
@@ -493,21 +469,6 @@ object Notice {
                 }
             }
 
-            "notify" -> {
-                val row =
-                    app.repository.dao.get("${command.string("kind")}:${command.string("id")}")
-                        ?: return
-                check(
-                    channelEnabled(
-                        app,
-                        if (row.kind == "question") QUESTION_CHANNEL else MESSAGE_CHANNEL,
-                    )
-                ) {
-                    "notification_permission_required"
-                }
-                show(app, row)
-            }
-
             else -> error("unsupported_command")
         }
     }
@@ -517,14 +478,8 @@ object Notice {
         check(data.string("source_device_id") == app.vault.read().deviceId) {
             "other_device_notification"
         }
-        if (data.isInternalNotification()) {
-            NotificationManagerCompat.from(app).cancel(row.recordKey, ITEM_ID)
-            refreshNotificationGroups(app)
-        } else {
-            val listener =
-                NotificationCollector.instance ?: error("notification_listener_unavailable")
-            listener.cancelNotification(data.string("source_key"))
-        }
+        val listener = NotificationCollector.instance ?: error("notification_listener_unavailable")
+        listener.cancelNotification(data.string("source_key"))
     }
 
     suspend fun refresh(app: AnmmApplication) = mutex.withLock {
@@ -539,12 +494,7 @@ object Notice {
         displayed.forEach { post(app, it.row.recordKey, task(app, it)) }
         val pendingAnswers = app.repository.dao.answers().map { it.id }.toSet()
         val questions =
-            recordItems(
-                app.repository.dao.questionsForNotice(
-                    app.vault.read().deviceId!!,
-                    System.currentTimeMillis(),
-                )
-            )
+            recordItems(app.repository.dao.questionsForNotice(System.currentTimeMillis()))
         reconcile(app, "questions", questions.map { it.row.recordKey }.toSet())
         questions.forEach {
             post(app, it.row.recordKey, question(app, it, it.id in pendingAnswers))
@@ -604,7 +554,12 @@ object Notice {
         ) {
             return
         }
-        val notification = if (row.kind == "question") question(app, item) else message(app, item)
+        val notification =
+            when (row.kind) {
+                "question" -> question(app, item)
+                "report" -> report(app, item)
+                else -> error("unsupported_notice_kind")
+            }
         if (!channelEnabled(app, notification.channelId)) return
         post(app, row.recordKey, notification)
         if (row.kind == "report") {

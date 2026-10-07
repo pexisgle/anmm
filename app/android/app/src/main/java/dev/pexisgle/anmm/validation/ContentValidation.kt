@@ -37,8 +37,6 @@ object ContentValidation {
                         (result.string("selection_mode") != "single" || selected.size <= 1) &&
                         (result.bool("allow_text") || text.isEmpty()) &&
                         (selected.isNotEmpty() || text.isNotEmpty()) &&
-                        (result["target_device_id"] == JsonNull ||
-                            result.string("target_device_id") == a.string("device_id")) &&
                         (result["expires_at"] == JsonNull ||
                             a.long("answered_at") < result.long("expires_at"))
                 ) {

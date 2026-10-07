@@ -24,6 +24,7 @@ import {
 import { type Env, HttpError } from '../platform/types';
 import type { ContractTypes } from '../schemas/types';
 import { random, unb64, verifySignature } from '../security/crypto';
+import { nextActivationOrder } from './activation';
 import { account, type Enrollment, enrollmentMessage } from './device';
 
 /** A fresh Google-authenticated pending enrollment can replace lost keys explicitly. */
@@ -130,7 +131,7 @@ export async function resetEnrollment(
             .where(and(eq(devices.owner_id, row.owner_id), ne(devices.id, row.device_id), claimed)),
         client
             .update(devices)
-            .set({ state: 'active' })
+            .set({ state: 'active', activation_order: nextActivationOrder(row.owner_id) })
             .where(and(eq(devices.id, row.device_id), claimed)),
     ]);
     if (result.length !== 1) throw new HttpError(410, 'enrollment_expired_or_used');

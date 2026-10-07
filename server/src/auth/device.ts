@@ -20,6 +20,7 @@ import { type AuthContext, type Env, HttpError, type McpIdentity, origin } from 
 import { schemas as validationSchemas } from '../schemas';
 import type { ContractTypes } from '../schemas/types';
 import { equal, hash, open, random, seal, unb64, verifySignature } from '../security/crypto';
+import { nextActivationOrder } from './activation';
 
 type Flow = typeof flows.$inferSelect;
 type Account = typeof accounts.$inferSelect;
@@ -368,7 +369,7 @@ export async function activateEnrollment(
     statements.push(
         client
             .update(devices)
-            .set({ state: 'active' })
+            .set({ state: 'active', activation_order: nextActivationOrder(row.owner_id) })
             .where(
                 and(
                     eq(devices.id, row.device_id),

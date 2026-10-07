@@ -74,7 +74,7 @@ export class Store {
             .all();
         return rows.map(record);
     }
-    async deviceIds(target?: string | null): Promise<string[]> {
+    async deviceIds(target?: string | null, activationOrder = false): Promise<string[]> {
         const rows = await db(this.env)
             .select({ id: devices.id })
             .from(devices)
@@ -85,7 +85,11 @@ export class Store {
                     eq(devices.revoked, 0),
                 ),
             )
-            .orderBy(asc(devices.id))
+            .orderBy(
+                ...(activationOrder
+                    ? [asc(devices.activation_order), asc(devices.id)]
+                    : [asc(devices.id)]),
+            )
             .all();
         if (target && !rows.some((row) => row.id === target))
             throw new HttpError(404, 'device_not_found');

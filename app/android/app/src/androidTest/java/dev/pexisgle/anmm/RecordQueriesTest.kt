@@ -113,7 +113,7 @@ class RecordQueriesTest {
     }
 
     @Test
-    fun questionsIncludeQueuedAnswersAndExcludeForeignDevicesAndExpiredPrompts(): Unit =
+    fun questionsAreSharedAcrossDevicesAndIncludeQueuedAnswersButExcludeExpiredPrompts(): Unit =
         runBlocking {
             put("question", "open", buildJsonObject { put("status", "pending") })
             put(
@@ -129,7 +129,6 @@ class RecordQueriesTest {
                 "queued",
                 buildJsonObject {
                     put("status", "answered")
-                    put("target_device_id", "own")
                 },
             )
             put(
@@ -137,17 +136,23 @@ class RecordQueriesTest {
                 "foreign",
                 buildJsonObject {
                     put("status", "pending")
-                    put("target_device_id", "other")
                 },
             )
             put("question", "answered", buildJsonObject { put("status", "answered") })
             dao.putAnswer(PendingAnswer("queued", "[]", null))
-            assertEquals(listOf("open", "queued"), page("question").map { it.id })
-            assertEquals(listOf("open", "queued"), dao.questionsForNotice("own", now).map { it.id })
+            assertEquals(listOf("foreign", "open", "queued"), page("question").map { it.id })
+            assertEquals(
+                listOf("foreign", "open", "queued"),
+                dao.questionsForNotice(now).map { it.id },
+            )
             assertEquals(listOf("answered"), page("question", 1).map { it.id })
             assertEquals(listOf("expired"), page("question", 2).map { it.id })
-            assertEquals(2, dao.counts("own", now).first().single().total)
-            assertTrue(dao.selection("question", "own", listOf("foreign")).first().isEmpty())
+            assertEquals(3, dao.counts("own", now).first().single().total)
+            assertEquals(
+                listOf("foreign"),
+                dao.selection("question", "own", listOf("foreign")).first().map { it.id },
+            )
+            assertEquals(dao.counts("own", now).first(), dao.counts("other", now).first())
             dao.removeAnswer("queued")
             assertEquals(listOf("answered", "queued"), page("question", 1).map { it.id })
         }
@@ -252,67 +257,65 @@ class RecordQueriesTest {
     }
 
     @Test
-    fun notificationLookupAndSnapshotExcludeOtherDevicesOwnAppInternalAndRetiredRows(): Unit =
-        runBlocking {
-            suspend fun notification(
-                id: String,
-                key: String,
-                device: String = "own",
-                pkg: String = "mail",
-                extra: JsonObject = buildJsonObject {},
-            ) =
-                put(
-                    "notification",
-                    id,
-                    buildJsonObject {
-                        put("source_device_id", device)
-                        put("source_key", key)
-                        put("package_name", pkg)
-                        extra.forEach { (name, value) -> put(name, value) }
-                    },
-                )
-            val key = "os|通知_%'"
-            notification("active", key)
-            notification("removed", "removed-key")
-            notification("foreign", key, "other")
-            notification("internal", "anmm:delivery")
-            notification("own-app", "own-app-key", pkg = "dev.pexisgle.anmm")
-            notification(
-                "dismissed",
-                "dismissed-key",
-                extra = buildJsonObject { put("dismissed_at", 10) },
+    fun notificationLookupAndSnapshotExcludeOtherDevicesOwnAppAndRetiredRows(): Unit = runBlocking {
+        suspend fun notification(
+            id: String,
+            key: String,
+            device: String = "own",
+            pkg: String = "mail",
+            extra: JsonObject = buildJsonObject {},
+        ) =
+            put(
+                "notification",
+                id,
+                buildJsonObject {
+                    put("source_device_id", device)
+                    put("source_key", key)
+                    put("package_name", pkg)
+                    extra.forEach { (name, value) -> put(name, value) }
+                },
             )
-            notification(
-                "deleted",
-                "deleted-key",
-                extra = buildJsonObject { put("deleted_at", 10) },
+        val key = "os|通知_%'"
+        notification("active", key)
+        notification("removed", "removed-key")
+        notification("foreign", key, "other")
+        notification("own-app", "own-app-key", pkg = "dev.pexisgle.anmm")
+        notification(
+            "dismissed",
+            "dismissed-key",
+            extra = buildJsonObject { put("dismissed_at", 10) },
+        )
+        notification(
+            "deleted",
+            "deleted-key",
+            extra = buildJsonObject { put("deleted_at", 10) },
+        )
+        assertEquals("active", dao.notification("own", key)!!.id)
+        assertEquals("foreign", dao.notification("other", key)!!.id)
+        assertNull(dao.notification("own", "os|通知"))
+        assertEquals(
+            listOf("removed"),
+            dao.removedNotifications("own", "dev.pexisgle.anmm", listOf(key)).map { it.id },
+        )
+        assertEquals(
+            listOf("active", "removed"),
+            dao.removedNotifications("own", "dev.pexisgle.anmm", emptyList()).map { it.id },
+        )
+        val largeSnapshot = (0..1200).map { "key-$it" } + key
+        assertEquals(
+            listOf("removed"),
+            dao.removedNotifications("own", "dev.pexisgle.anmm", largeSnapshot).map { it.id },
+        )
+        val prior = dao.get("notification:active")!!
+        dao.put(
+            prior.copy(
+                json =
+                    """{"source_device_id":"own","source_key":"replacement","package_name":"mail"}"""
             )
-            assertEquals("active", dao.notification("own", key)!!.id)
-            assertEquals("foreign", dao.notification("other", key)!!.id)
-            assertNull(dao.notification("own", "os|通知"))
-            assertEquals(
-                listOf("removed"),
-                dao.removedNotifications("own", "dev.pexisgle.anmm", listOf(key)).map { it.id },
-            )
-            assertEquals(
-                listOf("active", "removed"),
-                dao.removedNotifications("own", "dev.pexisgle.anmm", emptyList()).map { it.id },
-            )
-            val largeSnapshot = (0..1200).map { "key-$it" } + key
-            assertEquals(
-                listOf("removed"),
-                dao.removedNotifications("own", "dev.pexisgle.anmm", largeSnapshot).map { it.id },
-            )
-            val prior = dao.get("notification:active")!!
-            dao.put(
-                prior.copy(
-                    json =
-                        """{"source_device_id":"own","source_key":"replacement","package_name":"mail"}"""
-                )
-            )
-            assertNull(dao.notification("own", key))
-            assertEquals("active", dao.notification("own", "replacement")!!.id)
-        }
+        )
+        assertNull(dao.notification("own", key))
+        assertEquals("active", dao.notification("own", "replacement")!!.id)
+    }
 
     @Test
     fun timeIndexesInvalidateOnlyWhenADateOrDeadlineChanges(): Unit = runBlocking {

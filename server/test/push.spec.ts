@@ -93,24 +93,26 @@ describe('owned FID registration, queued notifications and HTTP v1 hints', () =>
         ).toBeNull();
         expect((await put(a.device_token, 'fid-three')).status).toBe(401);
     });
-    it('allows notification sending with connection approval; retries do not duplicate commands', async () => {
+    it('queues notification-only alarms with connection approval; retries do not duplicate commands', async () => {
         const f = await oauthFixture();
         const args = {
             device_id: f.device.device_id,
-            title: 'encrypted title',
-            body: 'encrypted body',
+            label: 'encrypted reminder',
+            trigger_at: Date.now() + 60000,
+            alert_mode: 'notification',
             request_id: crypto.randomUUID(),
         };
         const t = await f.tokens();
-        const first = await call(t.access_token, 'notifications.send', args),
-            second = await call(t.access_token, 'notifications.send', args);
+        const first = await call(t.access_token, 'alarms.create', args),
+            second = await call(t.access_token, 'alarms.create', args);
         expect(first.isError).toBe(false);
         expect(second).toEqual(first);
         const value = JSON.parse(first.content[0].text);
         expect(value).toMatchObject({
-            operation_id: args.request_id,
-            delivery: 'queued',
-            record: { title: args.title, body: args.body, version: 1 },
+            label: args.label,
+            alert_mode: 'notification',
+            device_id: args.device_id,
+            version: 1,
         });
         expect(
             (
@@ -124,8 +126,7 @@ describe('owned FID registration, queued notifications and HTTP v1 hints', () =>
             ).results,
         ).toHaveLength(1);
         expect(
-            (await call(t.access_token, 'notifications.send', { ...args, body: 'different' }))
-                .isError,
+            (await call(t.access_token, 'alarms.create', { ...args, label: 'different' })).isError,
         ).toBe(true);
     });
     it('signs and caches service tokens; sends only normal-priority collapsed hints', async () => {

@@ -146,6 +146,22 @@ describe('lost-key account reset', () => {
             ).toEqual([]);
         }
         expect((await api('sync', f.device.device_token, {})).status).toBe(401);
+        const ordered = await client
+            .select()
+            .from(devices)
+            .where(eq(devices.owner_id, f.device.owner_id));
+        expect(ordered.find((d) => d.id === pending.device_id)).toMatchObject({
+            activation_order: 2,
+            revoked: 0,
+        });
+        expect(ordered.find((d) => d.id === f.device.device_id)).toMatchObject({
+            activation_order: 1,
+            revoked: 1,
+        });
+        const restoredAuth = await authenticateDevice(bindings, pending.device_token);
+        expect(await new Store(bindings, restoredAuth).deviceIds(undefined, true)).toEqual([
+            pending.device_id,
+        ]);
         expect((await rpc(tokens.access_token, 'tools/list')).response.status).toBe(401);
         expect(
             (await f.exchange({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token }))

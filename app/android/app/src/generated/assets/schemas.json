@@ -1000,8 +1000,7 @@
       "action": {
         "enum": [
           "refresh",
-          "dismiss",
-          "notify"
+          "dismiss"
         ],
         "type": "string"
       },
@@ -1519,18 +1518,6 @@
         "type": "boolean",
         "default": false
       },
-      "target_device_id": {
-        "anyOf": [
-          {
-            "type": "string",
-            "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null
-      },
       "status": {
         "enum": [
           "pending",
@@ -1902,12 +1889,7 @@
   },
   "tool.locations.get": {
     "type": "object",
-    "properties": {
-      "device_id": {
-        "type": "string",
-        "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
-      }
-    },
+    "properties": {},
     "required": [],
     "x-strip": true,
     "ref": "tool_locations_get",
@@ -1915,12 +1897,7 @@
   },
   "mcp.locations.get": {
     "type": "object",
-    "properties": {
-      "device_id": {
-        "type": "string",
-        "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
-      }
-    },
+    "properties": {},
     "required": [],
     "x-strip": true,
     "ref": "mcp_locations_get",
@@ -2126,67 +2103,6 @@
     ],
     "x-strip": true,
     "ref": "mcp_notifications_dismiss",
-    "$schema": "http://json-schema.org/draft-07/schema#"
-  },
-  "tool.notifications.send": {
-    "type": "object",
-    "properties": {
-      "device_id": {
-        "type": "string",
-        "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
-      },
-      "title": {
-        "type": "string",
-        "maxLength": 16000,
-        "minLength": 1,
-        "x-trim": true
-      },
-      "body": {
-        "type": "string",
-        "maxLength": 16000,
-        "minLength": 0
-      }
-    },
-    "required": [
-      "device_id",
-      "title",
-      "body"
-    ],
-    "x-strip": true,
-    "ref": "tool_notifications_send",
-    "$schema": "http://json-schema.org/draft-07/schema#"
-  },
-  "mcp.notifications.send": {
-    "type": "object",
-    "properties": {
-      "device_id": {
-        "type": "string",
-        "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
-      },
-      "title": {
-        "type": "string",
-        "maxLength": 16000,
-        "minLength": 1,
-        "x-trim": true
-      },
-      "body": {
-        "type": "string",
-        "maxLength": 16000,
-        "minLength": 0
-      },
-      "request_id": {
-        "type": "string",
-        "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
-      }
-    },
-    "required": [
-      "device_id",
-      "title",
-      "body",
-      "request_id"
-    ],
-    "x-strip": true,
-    "ref": "mcp_notifications_send",
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
   "tool.tasks.create": {
@@ -3029,18 +2945,6 @@
         "type": "boolean",
         "default": false
       },
-      "target_device_id": {
-        "anyOf": [
-          {
-            "type": "string",
-            "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null
-      },
       "expires_at": {
         "anyOf": [
           {
@@ -3108,18 +3012,6 @@
       "allow_text": {
         "type": "boolean",
         "default": false
-      },
-      "target_device_id": {
-        "anyOf": [
-          {
-            "type": "string",
-            "pattern": "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|[fF]{8}-[fF]{4}-[fF]{4}-[fF]{4}-[fF]{12})$"
-          },
-          {
-            "type": "null"
-          }
-        ],
-        "default": null
       },
       "expires_at": {
         "anyOf": [

@@ -53,8 +53,11 @@ CREATE TABLE `devices` (
 	`token_hash` text NOT NULL UNIQUE,
 	`state` text DEFAULT 'pending' NOT NULL,
 	`revoked` integer DEFAULT 0 NOT NULL,
+	`activation_order` integer,
 	CONSTRAINT "device_state" CHECK("state" IN ('pending','active')),
-	CONSTRAINT "device_revoked" CHECK("revoked" IN (0,1))
+	CONSTRAINT "device_revoked" CHECK("revoked" IN (0,1)),
+	CONSTRAINT "device_activation_positive" CHECK("activation_order" > 0),
+	CONSTRAINT "device_active_order" CHECK("state" != 'active' OR "activation_order" IS NOT NULL)
 );
 --> statement-breakpoint
 CREATE TABLE `enrollments` (
@@ -155,6 +158,7 @@ CREATE INDEX `command_device_state` ON `commands` (`owner_id`,`device_id`,`state
 CREATE INDEX `connection_expiry` ON `connections` (`expires`);--> statement-breakpoint
 CREATE INDEX `device_owner` ON `devices` (`owner_id`,`state`,`revoked`);--> statement-breakpoint
 CREATE UNIQUE INDEX `device_owner_id` ON `devices` (`owner_id`,`id`);--> statement-breakpoint
+CREATE UNIQUE INDEX `device_activation_order` ON `devices` (`owner_id`,`activation_order`);--> statement-breakpoint
 CREATE INDEX `enrollment_expiry` ON `enrollments` (`state`,`expires`);--> statement-breakpoint
 CREATE INDEX `event_owner_uri_expiry` ON `event_leases` (`owner_id`,`uri`,`expires_at`);--> statement-breakpoint
 CREATE INDEX `event_expiry` ON `event_leases` (`expires_at`);--> statement-breakpoint

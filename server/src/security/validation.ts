@@ -22,7 +22,6 @@ export function parseContent(kind: Kind, raw: unknown): Data {
                 (data.selection_mode === 'single' && selected.length > 1) ||
                 (!data.allow_text && answer.text) ||
                 (!selected.length && !answer.text) ||
-                (data.target_device_id !== null && answer.device_id !== data.target_device_id) ||
                 (data.expires_at !== null && answer.answered_at >= data.expires_at)
             )
                 throw new HttpError(400, 'invalid_answer');

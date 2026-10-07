@@ -15,7 +15,7 @@ interface LocalDao {
     @Query(
         """SELECT r.* FROM records r JOIN record_index i ON r.recordKey = i.recordKey
     WHERE i.kind = 'notification' AND i.sourceDeviceId = :deviceId
-    AND i.sourcePackage != :ownPackage AND i.internalNotification = 0
+    AND i.sourcePackage != :ownPackage
     AND i.alive = 1 AND i.dismissed = 0 AND i.sourceKey NOT IN (:activeKeys)
     ORDER BY r.recordKey"""
     )
@@ -54,17 +54,16 @@ interface LocalDao {
         """SELECT r.* FROM records r JOIN record_index i ON r.recordKey = i.recordKey
     LEFT JOIN answers a ON a.id = r.id
     WHERE i.kind = 'question' AND i.alive = 1
-    AND (i.targetDeviceId IS NULL OR i.targetDeviceId = :deviceId)
     AND ((i.status = 'pending' AND (i.expiresAt IS NULL OR i.expiresAt > :now)) OR a.id IS NOT NULL)
     ORDER BY r.recordKey"""
     )
-    suspend fun questionsForNotice(deviceId: String, now: Long): List<LocalRecord>
+    suspend fun questionsForNotice(now: Long): List<LocalRecord>
 
     @Query(
         """SELECT r.* FROM records r JOIN record_index i ON i.recordKey = r.recordKey
 LEFT JOIN answers a ON i.kind = 'question' AND a.id = r.id
 WHERE i.alive = 1 AND (i.kind != 'alarm' OR i.deviceId = :deviceId)
-AND (i.kind != 'question' OR i.targetDeviceId IS NULL OR i.targetDeviceId = :deviceId) AND i.kind = :kind
+AND i.kind = :kind
 AND (:reportDate IS NULL OR i.reportDate = :reportDate)
 AND (:search = '' OR instr(i.title, :search) > 0 OR instr(i.body, :search) > 0 OR instr(i.notes, :search) > 0 OR instr(i.url, :search) > 0 OR instr(i.appName, :search) > 0 OR instr(i.packageName, :search) > 0 OR instr(i.summary, :search) > 0 OR instr(i.reportDate, :search) > 0 OR instr(i.bodyMarkdown, :search) > 0)
 AND CASE i.kind
@@ -100,7 +99,7 @@ CASE WHEN i.kind NOT IN ('task', 'alarm') THEN i.sortTime END DESC, r.recordKey 
     WHEN i.kind = 'question' THEN (i.status = 'pending' AND (i.expiresAt IS NULL OR i.expiresAt > :now)) OR a.id IS NOT NULL ELSE 1 END) AS total
     FROM records r JOIN record_index i ON i.recordKey = r.recordKey
 LEFT JOIN answers a ON i.kind = 'question' AND a.id = r.id WHERE i.alive = 1 AND (i.kind != 'alarm' OR i.deviceId = :deviceId)
-AND (i.kind != 'question' OR i.targetDeviceId IS NULL OR i.targetDeviceId = :deviceId) GROUP BY i.kind"""
+GROUP BY i.kind"""
     )
     fun counts(deviceId: String, now: Long): Flow<List<RecordCount>>
 
@@ -115,7 +114,7 @@ AND (i.kind != 'question' OR i.targetDeviceId IS NULL OR i.targetDeviceId = :dev
     @Query(
         """SELECT r.* FROM records r JOIN record_index i ON r.recordKey = i.recordKey
     WHERE i.alive = 1 AND (i.kind != 'alarm' OR i.deviceId = :deviceId)
-AND (i.kind != 'question' OR i.targetDeviceId IS NULL OR i.targetDeviceId = :deviceId) AND i.kind = :kind AND r.id IN (:ids)"""
+AND i.kind = :kind AND r.id IN (:ids)"""
     )
     fun selection(kind: String, deviceId: String, ids: List<String>): Flow<List<LocalRecord>>
 

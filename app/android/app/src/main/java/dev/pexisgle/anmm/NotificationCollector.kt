@@ -162,8 +162,7 @@ class NotificationCollector : NotificationListenerService() {
         if (sbn.packageName != packageName) return false
         if (
             sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 &&
-                sbn.notification.group in
-                    listOf(Notice.ALARM_GROUP, Notice.REPORT_GROUP, Notice.MESSAGE_GROUP)
+                sbn.notification.group in listOf(Notice.ALARM_GROUP, Notice.REPORT_GROUP)
         ) {
             Notice.refreshNotificationGroups(this)
         }

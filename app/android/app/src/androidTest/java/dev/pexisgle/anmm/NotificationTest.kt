@@ -53,10 +53,10 @@ class NotificationTest {
     }
 
     @Test
-    fun reportsAndMessagesHaveIndependentGroupsAndSettings() {
+    fun reportsHaveIndependentGroupsAndSettings() {
         Notice.channels(context)
         val report =
-            Notice.message(
+            Notice.report(
                 context,
                 item(
                     "report",
@@ -67,29 +67,21 @@ class NotificationTest {
                         },
                 ),
             )
-        val message =
-            Notice.message(
-                context,
-                item("notification", fields = buildJsonObject { put("title", "通常通知") }),
-            )
         val groups =
             listOf(
                 Notice.CONTENT_GROUP,
                 Notice.QUESTION_GROUP,
                 report.group,
-                message.group,
                 Notice.ALARM_GROUP,
             )
-        assertEquals(5, groups.toSet().size)
+        assertEquals(4, groups.toSet().size)
         assertEquals(Notice.REPORT_GROUP, report.group)
-        assertEquals(Notice.MESSAGE_GROUP, message.group)
         val manager = context.getSystemService(android.app.NotificationManager::class.java)
         for ((channel, group) in
             listOf(
                 Notice.TASK_CHANNEL to Notice.CONTENT_GROUP,
                 Notice.QUESTION_CHANNEL to Notice.QUESTION_GROUP,
                 Notice.REPORT_CHANNEL to Notice.REPORT_GROUP,
-                Notice.MESSAGE_CHANNEL to Notice.MESSAGE_GROUP,
                 Notice.ALARM_NOTICE_CHANNEL to Notice.ALARM_GROUP,
                 Notice.ALARM_RING_CHANNEL to Notice.ALARM_GROUP,
             )) {

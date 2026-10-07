@@ -18,7 +18,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
             SyncMeta::class,
             ExecutedCommand::class,
         ],
-    version = 4,
+    version = 1,
     exportSchema = true,
 )
 abstract class LocalDatabase : RoomDatabase() {

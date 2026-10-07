@@ -26,12 +26,19 @@ export const devices = sqliteTable(
         token_hash: text().notNull().unique(),
         state: text().notNull().default('pending'),
         revoked: integer().notNull().default(0),
+        activation_order: integer(),
     },
     (t) => [
         index('device_owner').on(t.owner_id, t.state, t.revoked),
         uniqueIndex('device_owner_id').on(t.owner_id, t.id),
+        uniqueIndex('device_activation_order').on(t.owner_id, t.activation_order),
         check('device_state', sql`${t.state} IN ('pending','active')`),
         check('device_revoked', sql`${t.revoked} IN (0,1)`),
+        check('device_activation_positive', sql`${t.activation_order} > 0`),
+        check(
+            'device_active_order',
+            sql`${t.state} != 'active' OR ${t.activation_order} IS NOT NULL`,
+        ),
     ],
 );
 export const flows = sqliteTable(

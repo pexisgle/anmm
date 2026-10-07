@@ -51,8 +51,6 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
                     "alarm",
                     "location" -> data.string("device_id")
 
-                    "question" -> data.string("target_device_id").ifEmpty { null }
-
                     else -> null
                 }
         // Keep already sealed commands intact when an offline edit replaces the mutation.
@@ -421,11 +419,7 @@ class Repository(val db: LocalDatabase, private val vault: KeyVault) {
             check(vault.ready()) { "login_and_key_required" }
             val row = dao.get("question:$id") ?: error("record_not_found")
             val data = parsed(row)
-            check(
-                data["deleted_at"] == JsonNull &&
-                    (data.string("target_device_id").isEmpty() ||
-                        data.string("target_device_id") == vault.read().deviceId)
-            ) {
+            check(data["deleted_at"] == JsonNull) {
                 "record_not_found"
             }
             if (data.string("status") == "answered") return@withTransaction

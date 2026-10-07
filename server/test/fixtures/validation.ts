@@ -42,7 +42,6 @@ export const fixtures: Fixture[] = [
             options: [],
             selection_mode: 'single',
             allow_text: false,
-            target_device_id: null,
             expires_at: null,
             answer: null,
         },
