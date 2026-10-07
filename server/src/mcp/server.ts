@@ -5,6 +5,7 @@ import { authenticateMcp } from '../auth/device';
 import { accounts, db, eq } from '../data/db';
 import { type AuthContext, type Env, HttpError } from '../platform/types';
 import { jsonSchemaOptions, kinds, tools, schemas as validationSchemas } from '../schemas';
+import { APP_VERSION } from '../version';
 import { ServerMcpExecutor } from './executor';
 import { Operations } from './operations';
 import { OPERATIONS_URI } from './uris';
@@ -17,7 +18,7 @@ export function buildServer(
     epoch?: number,
     masterKey?: string,
 ): McpServer {
-    const server = new McpServer({ name: 'dev.pexisgle.anmm', version: '2.0.0' });
+    const server = new McpServer({ name: 'dev.pexisgle.anmm', version: APP_VERSION });
     server.server.registerCapabilities({
         resources: { subscribe: true, listChanged: false },
         tools: { listChanged: false },

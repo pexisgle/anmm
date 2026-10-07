@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -28,6 +29,15 @@ val releasePassword = signingValue("KEYSTORE_PASSWORD", "password")
 val releaseAlias = signingValue("KEY_ALIAS", "alias")
 val releaseKeyPassword = signingValue("KEY_PASSWORD", "keyPassword") ?: releasePassword
 
+val appMetadata =
+    JsonSlurper()
+        .parseText(
+            providers
+                .fileContents(rootProject.layout.projectDirectory.file("../../package.json"))
+                .asText
+                .get()
+        ) as Map<*, *>
+
 if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
     require(
         listOf(releaseKey, releasePassword, releaseAlias, releaseKeyPassword).all {
@@ -46,7 +56,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("anmmVersionCode").orElse("1").get().toInt()
-        versionName = providers.gradleProperty("anmmVersion").orElse("1.0.6-test").get()
+        versionName = appMetadata["version"] as String
         buildConfigField("String", "SERVER_ORIGIN", "\"https://anmm.pexisgle.dev\"")
         manifestPlaceholders["appHost"] = "anmm.pexisgle.dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

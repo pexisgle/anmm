@@ -2,7 +2,7 @@
 
 Android の通知・TODO・メモ・アラーム・質問・レポートを同期し、ChatGPT から MCP 経由で読み書きするアプリです。Google ログインによる本人確認と、Android 端末による MCP 接続の承認を使用します。通常の同期本文は暗号化して保存します。MCP接続承認時に復号鍵をOAuthの暗号化されたpropsへ渡し、サーバーがリクエスト中に復号・読み書きします。生の復号鍵とOAuthトークンは永続保存しません。
 
-新環境の既定 URL は https://anmm.pexisgle.dev、MCP URL は https://anmm.pexisgle.dev/mcp です。プレリリースは `v1.0.6-test` です。Android アプリは `dev.pexisgle.anmm`、表示名は ANMM です。
+新環境の既定 URL は https://anmm.pexisgle.dev、MCP URL は https://anmm.pexisgle.dev/mcp です。配布版はGitHub Releasesで確認してください。Android アプリは `dev.pexisgle.anmm`、表示名は ANMM です。
 
 既存利用者はいないため、初回リリースは新規インストールと新規登録を対象とします。旧版からのデータ移行や互換 API は提供しません。
 

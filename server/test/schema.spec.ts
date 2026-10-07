@@ -3,7 +3,7 @@ import { getTableColumns } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { expect, it } from 'vitest';
 import { accounts, db, devices, operations, records } from '../src/data/db';
-import { APK_VERSION } from '../src/http/download';
+import { APP_VERSION } from '../src/version';
 import { base } from './helpers';
 
 it('applies fresh generated migration containing only keyless account and device metadata', async () => {
@@ -19,9 +19,9 @@ it('applies fresh generated migration containing only keyless account and device
     expect(await columns(operations)).toContain('result');
 });
 
-it('exposes only unversioned routes and the current release', async () => {
+it('exposes only unversioned routes and the running server version', async () => {
     expect(await (await SELF.fetch(`${base}/health`)).json()).toMatchObject({
-        version: APK_VERSION,
+        version: APP_VERSION,
         encryption_version: 1,
         ready: true,
     });
@@ -30,6 +30,4 @@ it('exposes only unversioned routes and the current release', async () => {
         expect(response.status).toBe(404);
         expect(await response.json()).toEqual({ error: 'not_found' });
     }
-    const response = await SELF.fetch(`${base}/`);
-    expect(await response.text()).toContain(`v${APK_VERSION}`);
 });

@@ -66,13 +66,15 @@ jobs:
         run: |
           set -euo pipefail
           version="${RELEASE_TAG#v}"
-          [[ "$RELEASE_TAG" = v* && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || { echo 'Use a version tag such as v1.0.0-test'; exit 1; }
+          [[ "$RELEASE_TAG" = v* && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$ ]] || { echo 'Use a v-prefixed SemVer tag'; exit 1; }
+          app_version=$(python3 -c 'import json; print(json.load(open("../../package.json"))["version"])')
+          [[ "$version" = "$app_version" ]] || { echo 'Release tag must match the root package.json version'; exit 1; }
           [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]] || { echo 'Release signing secrets are missing'; exit 1; }
           KEYSTORE_PATH="$RUNNER_TEMP/anmm.keystore"
           printf 'KEYSTORE_PATH=%s\n' "$KEYSTORE_PATH" >> "$GITHUB_ENV"
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          printf 'name=%s\ncode=%s\n' "$version" "$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          printf 'code=%s\n' "$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -87,9 +89,8 @@ jobs:
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
       - name: Build and test signed release
         env:
-          RELEASE_VERSION: ${{ steps.version.outputs.name }}
           RELEASE_VERSION_CODE: ${{ steps.version.outputs.code }}
-        run: sh ./gradlew spotlessCheck :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease -PanmmVersion="$RELEASE_VERSION" -PanmmVersionCode="$RELEASE_VERSION_CODE" --console=plain
+        run: sh ./gradlew spotlessCheck :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease -PanmmVersionCode="$RELEASE_VERSION_CODE" --console=plain
       - name: Verify signature and prepare release files
         env:
           EXPECTED_CERTIFICATE: ${{ vars.ANDROID_CERT_SHA256 }}

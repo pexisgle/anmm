@@ -1,11 +1,11 @@
 import { type GenerateSpecOptions, resolver } from 'hono-openapi';
 import { schemas } from '../schemas';
-import { APK_VERSION } from './download';
 
 export const openApiOptions = {
     documentation: {
         openapi: '3.1.0',
-        info: { title: 'ANMM', version: APK_VERSION },
+        // API contract revision, independent of the app release.
+        info: { title: 'ANMM', version: '1' },
         servers: [{ url: 'https://anmm.pexisgle.dev' }],
         components: { securitySchemes: { deviceToken: { type: 'http', scheme: 'bearer' } } },
     },

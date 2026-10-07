@@ -9,7 +9,7 @@
 | 配布APKで接続先URLを変更 | 不要（専用コールバック対応版を使用） | 起動、ローカル変更、15分間隔の定期処理 |
 | 独自FirebaseのPushも使う | 必要 | 上記に加えてPushの同期ヒント |
 
-`v1.0.6-test` より前のAPKは専用コールバックを扱えないため、最初に対応版へ更新してください。一度更新した後は、セルフホスト先ごとの再ビルドは不要です。
+古いAPKは専用コールバックを扱えないため、最初に最新の配布APKへ更新してください。一度更新した後は、セルフホスト先ごとの再ビルドは不要です。
 
 ## 1. アカウントとビルド環境を準備する
 
@@ -292,11 +292,12 @@ Debug APKはアプリIDが `dev.pexisgle.anmm.debug` になり、専用コール
 | Actions secret `GOOGLE_SERVICES_JSON` | 自分のReleaseアプリを含むAndroid用設定JSONの全文 |
 | Actions variable `ANDROID_CERT_SHA256` | 自分の署名証明書のSHA-256。サーバーのApp Links設定と同じ値 |
 
-ワークフローはタグからアプリをビルドするため、接続先の変更と設定をコミットしてからタグを付けます。例では、まだ使っていない正式版タグを作成します。
+アプリバージョンはルートの `package.json` の `version` だけで管理します。更新にはルートで `npm version --no-git-tag-version <次のバージョン>` を使い、ロックファイルも自動更新します。Androidとサーバーはこの値を読み取り、リリース処理はタグとの一致を確認します。接続先の変更・設定・バージョン更新をコミットしてから、同じ値のタグを付けます。正式配布ではプレリリース接尾辞のないバージョンを指定してください。
 
 ```sh
-git tag v1.0.6
-git push origin v1.0.6
+release_tag="v$(node -p "require('./package.json').version")"
+git tag "$release_tag"
+git push origin "$release_tag"
 ```
 
 ワークフローは署名付き `ANMM.apk` と `SHA256SUMS` をReleaseへ添付します。`-test` などの接尾辞付きタグはプレリリースになるため、`releases/latest` の配布対象にはなりません。正式Releaseを作り、4で設定した `RELEASE_URL` が最新Releaseを指すことを確認してください。[GitHubのReleaseリンク仕様](https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases)を参照してください。

@@ -1,6 +1,5 @@
 import { SELF } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { APK_VERSION } from '../src/http/download';
 
 describe('production distribution', () => {
     it('redirects APK and checksum GET and HEAD requests to the latest GitHub release', async () => {
@@ -19,10 +18,9 @@ describe('production distribution', () => {
             }
         }
     });
-    it('shows the test version and installation steps on the download page', async () => {
+    it('shows installation steps on the download page', async () => {
         const response = await SELF.fetch('https://test.example/');
         const page = await response.text();
-        expect(page).toContain(`v${APK_VERSION}`);
         expect(page).toContain('href="/download/ANMM.apk"');
         expect(page).toContain('href="/download/SHA256SUMS"');
         expect(page).toContain('href="https://github.com/pexisgle/anmm/releases/latest"');

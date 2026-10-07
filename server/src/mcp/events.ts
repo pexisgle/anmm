@@ -19,6 +19,7 @@ import {
     sql,
 } from '../data/db';
 import type { Env } from '../platform/types';
+import { APP_VERSION } from '../version';
 import { resourceUris } from './uris';
 
 type Audience = { handler: ReturnType<typeof createMcpHandler>; controllers: Set<AbortController> };
@@ -53,7 +54,7 @@ export class McpEvents extends DurableObject<Env> {
                     () => {
                         const server = new McpServer({
                             name: 'dev.pexisgle.anmm',
-                            version: '2.0.0',
+                            version: APP_VERSION,
                         });
                         server.server.registerCapabilities({ resources: { subscribe: true } });
                         return server;

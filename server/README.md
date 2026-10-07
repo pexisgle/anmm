@@ -4,7 +4,7 @@
 
 ## APKはGitHub Releasesから配布する
 
-`GET /download/ANMM.apk` と `GET /download/SHA256SUMS` は、`pexisgle/anmm` の最新Releaseファイルへ302で転送します。HEADも同じ転送先を返し、応答はキャッシュしません。取得先は `releases/latest/download/{file}` です。新しい正式リリースを公開すると、Workerの変更なしで取得先が更新されます。GitHubの `latest` はドラフトとプレリリースを対象にしません。`APK_VERSION` はサーバーのバージョン表示に使い、ダウンロード先は指定しません。
+`GET /download/ANMM.apk` と `GET /download/SHA256SUMS` は、`pexisgle/anmm` の最新Releaseファイルへ302で転送します。HEADも同じ転送先を返し、応答はキャッシュしません。取得先は `releases/latest/download/{file}` です。新しい正式リリースを公開すると、Workerの変更なしで取得先が更新されます。GitHubの `latest` はドラフトとプレリリースを対象にしません。公開ページにアプリバージョンは固定表示しません。実行中のサーバーのバージョンは `/health` とMCPの初期化応答で確認できます。
 
 現在リポジトリは非公開のため、取得にはアクセス権のあるGitHubアカウントでのログインが必要です。Workerはファイルを代理取得せず、GitHubの認証情報も保持しません。R2やAPK保存用のKV bindingは追加しません。既存のAPK用KVは変更・削除しません。
 
@@ -97,13 +97,13 @@ Node.js 22.5 以降の `node:sqlite` を使用します。初回は `server/` �
 
 2026-10-07に旧Firebaseプロジェクトを削除して新環境へ切り替えました。Firebaseプロジェクトは `anmm-pexisgle`、送信用サービスアカウントは `anmm-fcm@anmm-pexisgle.iam.gserviceaccount.com` です。`roles/firebasecloudmessaging.admin` を付与し、FCMのvalidate-only送信APIで200を確認しています。Workerの `FCM_SERVICE_ACCOUNT_JSON` とGitHubの `GOOGLE_SERVICES_JSON` は設定済みです。旧Firebase環境ではAndroidの専用エミュレーターで登録とコールバック保存を確認しました。新環境ではrelease / debugアプリとSHA-256を登録し、Android設定の処理とDebug APKビルドを確認済みです。FCM送信用鍵のGit対象外バックアップは `.local/anmm-fcm-service-account.json` に保存しています。OAuth / Google OIDC / FCMの完全な動作はHTTPを模擬したテストで確認しています。公開用APKでのGoogleログイン・端末承認・MCP認可・Push受信を通した実接続確認は未実施です。
 
-## v1.0.4-test のプレリリース
+## 接続権限と配布方式の変更
 
 ChatGPT接続の権限を許可・不許可の二択に統一しました。許可すると全機能を利用できます。旧形式のChatGPT接続は作り直してください。端末の暗号鍵と保存済みデータを維持し、DB migrationは追加しません。Androidの設定からMCP URLをコピーできます。
 
 この時点ではAPKの一般配布を一時停止し、非公開GitHub Releaseへ署名付きAPKとSHA256SUMSを保存しました。WorkerのダウンロードURLは503のdownload_pausedを返す構成でした。DOWNLOADSのbindingを外し、既存KV namespaceのデータは削除していません。現在の配布方法は「APKはGitHub Releasesから配布する」を参照してください。
 
-## v1.0.5-test: 鍵紛失時のリセット
+## 鍵紛失時のリセット
 
 アンインストール後に鍵を失い、既存端末・復旧ファイルがない場合の再登録を追加しました。POST `/api/enrollment/reset` はGoogle本人確認から5分以内の未承認端末token、対象の以前のkey ID、新しい公開鍵によるreset専用署名、明示的なデータ削除確認を要求します。active端末tokenや、承認済み・期限切れ・使用済みの要求では実行できません。
 
@@ -112,3 +112,9 @@ ChatGPT接続の権限を許可・不許可の二択に統一しました。許�
 Androidは確認ダイアログで削除対象を説明します。新しい鍵を送信前に端末内の暗号化された保管領域へ保存し、サーバーの登録確定後に旧ローカルデータを消去します。通信失敗時は同じ新しい鍵で再試行し、応答を失った場合やアカウントを切り替えた場合も登録結果を確認して鍵を回収します。
 
 公開前の実接続テストはユーザーが `anmm-test` で実施予定です。公開用の署名付きAPKによるGoogleログイン・端末承認・MCP認可・Push受信、通知・アラームの端末操作、位置情報の参照、セルフホスト先への接続を確認します。テスト結果は未記録です。
+
+## アプリバージョンの更新
+
+ルートの `package.json` の `version` が唯一の設定元です。ルートで `npm version --no-git-tag-version <次のバージョン>` を実行すると、ロックファイルも更新されます。Androidの `versionName`、サーバーのhealth、MCPのソフトウェア情報はこの値を読み取ります。Releaseタグはこの値に `v` を付けたものにし、GitHub Actionsが不一致を拒否します。Androidの `versionCode` は配布順序のためにGitHub Actionsの実行番号を使います。
+
+OpenAPIの `info.version` はAPI仕様の版です。アプリバージョンとは独立しているため、アプリのバージョン更新だけでOpenAPIやKotlinクライアントを再生成する必要はありません。
