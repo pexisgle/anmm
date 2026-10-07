@@ -26,7 +26,7 @@
 
 issuer は `PUBLIC_ORIGIN`、公開 URL は `/authorize`、`/oauth/token`、`/oauth/register`、Google callback は `/callback` です。DCR と CIMD を有効にし、認可には PKCE S256、登録済み redirect URI、`PUBLIC_ORIGIN/mcp` の resource binding、`mcp` scope を要求します。権限は接続の許可・不許可だけです。許可済み接続には読み取り・書き込み・通知送信・購読を含む全機能を提供し、refreshを自動発行します。access は 1 時間、refresh は初回認可から 30 日です。
 
-Google への要求は `openid` に限定します。openid-client の discovery、PKCE、nonce、issuer、audience、期限検証に加え、`enableNonRepudiationChecks` で RS256 署名も検証します。所有者は検証済み `sub` から導出し、メールアドレスでアカウントを統合しません。Google の access / refresh / ID token は保存しません。
+Google への要求は `openid` に限定します。openid-client の discovery、PKCE、nonce、issuer、audience、期限検証に加え、`enableNonRepudiationChecks` で RS256 署名も検証します。所有者は検証済み `sub` から導出し、メールアドレスでアカウントを統合しません。Google の access / refresh / ID token は保存しません。利用者の許可リストは設けません。Google Auth Platformは対象を「外部」、公開ステータスを「本番環境」に設定し、ホームページと `/privacy` のプライバシーポリシーを登録します。Googleの[対象設定の仕様](https://support.google.com/cloud/answer/15549945?hl=en)では `openid` のみの要求はテストユーザー制限の例外ですが、公開用の設定も本番環境に統一します。
 
 Google ログインだけでは MCP に復号鍵を渡しません。Android が所有者・接続先・要求・チャレンジ・鍵 ID を署名し、共有鍵を承認する必要があります。承認後は生の resume ticket を鍵材料として props を暗号化し、D1 にハッシュと暗号文を保存します。ブラウザーの一致を検査して条件付き更新で一度だけ消費し、暗号文も消去してから OAuth の認可を完了します。Google本人確認はブラウザーに結び付けた暗号化フローをD1で一度だけ消費します。有効なブラウザーセッションがあればGoogleログインを省略し、Androidの「許可する／許可しない」だけで決定します。ブラウザーの承認フォームはありません。拒否時もブラウザーの一致を検査し、OAuthのaccess_deniedを返します。旧形式のprops、旧スコープ、旧認証フローは受け付けません。
 

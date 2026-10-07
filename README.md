@@ -79,7 +79,7 @@ Cloudflare のビルド設定:
 | デプロイコマンド | `npm --workspace server run db:migrate && npm --workspace server run deploy` |
 | カスタムドメイン | `anmm.pexisgle.dev` |
 
-Worker のシークレットは `AUTH_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` です。Google OAuth の承認済みリダイレクト URI は `https://anmm.pexisgle.dev/callback` です。`AUTH_SECRET` はGoogleの sub から所有者を導出するために使います。FCM を有効にする場合は `FCM_SERVICE_ACCOUNT_JSON` と Android の Git 対象外 `google-services.json` も設定します。Cloudflareの既存ビルド用トークンを使用し、GitHub ActionsにはCloudflare APIトークンを登録しません。
+Worker のシークレットは `AUTH_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` です。Google OAuth の承認済みリダイレクト URI は `https://anmm.pexisgle.dev/callback` です。Google Auth Platformの対象は「外部」、公開ステータスは「本番環境」に設定します。アプリ側にメールアドレスやGoogleアカウントの許可リストはありません。要求するスコープは `openid` のみです。ブランディングのホームページは `https://anmm.pexisgle.dev`、プライバシーポリシーは `https://anmm.pexisgle.dev/privacy` を登録します。`AUTH_SECRET` はGoogleの sub から所有者を導出するために使います。FCM を有効にする場合は `FCM_SERVICE_ACCOUNT_JSON` と Android の Git 対象外 `google-services.json` も設定します。Cloudflareの既存ビルド用トークンを使用し、GitHub ActionsにはCloudflare APIトークンを登録しません。
 
 Android リリース用の GitHub Secrets は `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`、`GOOGLE_SERVICES_JSON`、Repository Variable は `ANDROID_CERT_SHA256` です。`GOOGLE_SERVICES_JSON` には `dev.pexisgle.anmm` の release 用設定を含む Firebase の `google-services.json` 全文を登録します。Worker の `FCM_SERVICE_ACCOUNT_JSON` と同じ Firebase project を使います。リリース時に設定を復元し、設定がない場合や対象アプリが異なる場合は公開前に失敗します。ローカルの設定なしビルドは引き続き定期同期で動作します。証明書を照合してから公開します。証明書の SHA-256 は `server/wrangler.jsonc` の `APP_CERT_SHA256` と一致させます。署名鍵とパスワードは `.local/` の Git 対象外バックアップを別途保管してください。
 
