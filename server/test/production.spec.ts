@@ -24,7 +24,7 @@ describe('production distribution', () => {
         expect(page).toContain('href="/download/ANMM.apk"');
         expect(page).toContain('href="/download/SHA256SUMS"');
         expect(page).toContain('href="https://github.com/pexisgle/anmm/releases/latest"');
-        expect(page).toContain('アクセス権のあるGitHubアカウントでのログインが必要です。');
+        expect(page).toContain('GitHubへのログインは不要です。');
         expect(page).toContain('https://test.example/mcp');
     });
     it('opens login and approval on self-hosted domains using a package-specific callback', async () => {

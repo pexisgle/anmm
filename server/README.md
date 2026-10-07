@@ -6,7 +6,7 @@
 
 `GET /download/ANMM.apk` と `GET /download/SHA256SUMS` は、`pexisgle/anmm` の最新Releaseファイルへ302で転送します。HEADも同じ転送先を返し、応答はキャッシュしません。取得先は `releases/latest/download/{file}` です。新しい正式リリースを公開すると、Workerの変更なしで取得先が更新されます。GitHubの `latest` はドラフトとプレリリースを対象にしません。公開ページにアプリバージョンは固定表示しません。実行中のサーバーのバージョンは `/health` とMCPの初期化応答で確認できます。
 
-現在リポジトリは非公開のため、取得にはアクセス権のあるGitHubアカウントでのログインが必要です。Workerはファイルを代理取得せず、GitHubの認証情報も保持しません。R2やAPK保存用のKV bindingは追加しません。既存のAPK用KVは変更・削除しません。
+公開GitHub Releasesから、GitHubへのログインなしで取得できます。Workerはファイルを代理取得せず、GitHubの認証情報も保持しません。R2やAPK保存用のKV bindingは追加しません。既存のAPK用KVは変更・削除しません。
 
 ## 位置情報とセルフホスト
 
@@ -89,19 +89,15 @@ Node.js 22.5 以降の `node:sqlite` を使用します。初回は `server/` �
 
 テストでは Drizzle 標準の `readMigrationFiles` で生成 SQL を読み、Cloudflare 公式の `applyD1Migrations` で各テストの独立した D1 に適用します。テストの初期化に本番の接続情報は不要です。
 
-ローカル D1 に対する `db:local` の初回適用と再適用を検証し、14 テーブルの利用、`__drizzle_migrations` の履歴が 1 件のままであること、再適用前に保存したデータの維持を確認しました。
+サーバーはWorker `anmm`、D1 `anmm-db`、KV `anmm-oauth`、Durable Object `anmm_McpEvents` を使用します。公開先は `anmm.pexisgle.dev` で、Cloudflare Workers Buildsが `main` の更新から検証・D1 migration・デプロイを行います。
 
-2026-10-07に旧ANMM環境を削除し、Worker `anmm`、D1 `anmm-db`、KV `anmm-oauth`、Durable Object `anmm_McpEvents` に統一しました。D1・KV・Durable Objectの保存データは初期化済みです。D1はDrizzleの初期migrationを適用し、再適用しても履歴1件のままであることを確認しました。DOは削除migrationと再作成migrationを順に適用して新しいnamespaceに切り替えています。認証とFCMのシークレットは引き継ぎました。公開先は `anmm.pexisgle.dev` で、Cloudflare Workers Buildsが `main` の更新から検証・D1 migration・デプロイを行います。APK公開は未実施です。
-
-今回の検証では、サーバー143テスト、Android単体28テスト、Android 16専用エミュレーター上の計装89テストが成功しました。型検査・Lint・整形、OpenAPI / Kotlin生成物の整合性、Workerのdry-run、Android Debugビルド、Firebaseの実設定とテスト用署名によるReleaseビルド・単体28件・Lintも成功しています。公開先のhealth、OAuthメタデータ、assetlinks、Googleへの認証開始を確認しました。Google側に新環境のredirect URIを追加し、redirect_uri_mismatchも解消しています。
-
-2026-10-07に旧Firebaseプロジェクトを削除して新環境へ切り替えました。Firebaseプロジェクトは `anmm-pexisgle`、送信用サービスアカウントは `anmm-fcm@anmm-pexisgle.iam.gserviceaccount.com` です。`roles/firebasecloudmessaging.admin` を付与し、FCMのvalidate-only送信APIで200を確認しています。Workerの `FCM_SERVICE_ACCOUNT_JSON` とGitHubの `GOOGLE_SERVICES_JSON` は設定済みです。旧Firebase環境ではAndroidの専用エミュレーターで登録とコールバック保存を確認しました。新環境ではrelease / debugアプリとSHA-256を登録し、Android設定の処理とDebug APKビルドを確認済みです。FCM送信用鍵のGit対象外バックアップは `.local/anmm-fcm-service-account.json` に保存しています。OAuth / Google OIDC / FCMの完全な動作はHTTPを模擬したテストで確認しています。公開用APKでのGoogleログイン・端末承認・MCP認可・Push受信を通した実接続確認は未実施です。
+Firebaseプロジェクトは `anmm-pexisgle`、送信用サービスアカウントは `anmm-fcm@anmm-pexisgle.iam.gserviceaccount.com` です。`roles/firebasecloudmessaging.admin` を付与し、Workerの `FCM_SERVICE_ACCOUNT_JSON` とGitHubの `GOOGLE_SERVICES_JSON` に設定を保存します。
 
 ## 接続権限と配布方式の変更
 
 ChatGPT接続の権限を許可・不許可の二択に統一しました。許可すると全機能を利用できます。旧形式のChatGPT接続は作り直してください。端末の暗号鍵と保存済みデータを維持し、DB migrationは追加しません。Androidの設定からMCP URLをコピーできます。
 
-この時点ではAPKの一般配布を一時停止し、非公開GitHub Releaseへ署名付きAPKとSHA256SUMSを保存しました。WorkerのダウンロードURLは503のdownload_pausedを返す構成でした。DOWNLOADSのbindingを外し、既存KV namespaceのデータは削除していません。現在の配布方法は「APKはGitHub Releasesから配布する」を参照してください。
+署名付きAPKとSHA256SUMSは公開GitHub Releasesから配布します。現在の配布方法は「APKはGitHub Releasesから配布する」を参照してください。
 
 ## 鍵紛失時のリセット
 
@@ -110,8 +106,6 @@ ChatGPT接続の権限を許可・不許可の二択に統一しました。許�
 登録要求の一度限りのclaimを条件に、D1 batchで鍵の交換、mcp_epochの増加、所有者の同期データ・履歴・コマンド・操作結果・接続要求・Push登録・ブラウザーセッション・認証フローの削除、以前の端末登録の失効、この端末の有効化を一括確定します。アカウント行は維持し、失効世代を巻き戻しません。他の所有者のデータには影響しません。スキーマ変更は不要です。
 
 Androidは確認ダイアログで削除対象を説明します。新しい鍵を送信前に端末内の暗号化された保管領域へ保存し、サーバーの登録確定後に旧ローカルデータを消去します。通信失敗時は同じ新しい鍵で再試行し、応答を失った場合やアカウントを切り替えた場合も登録結果を確認して鍵を回収します。
-
-2026-10-07に接続済みのANMMプラグイン全29ツールとAndroid実機を使い、73項目の実接続テストが成功しました。通知とデータの表示、通知の消去、質問への回答、通知・振動・音と振動のアラームを確認しています。その後、ユーザーからテストAPKの更新完了、復旧ファイルからの復旧、再ログインの成功報告を受け、追加の実機確認として記録しました。アカウント初期化もユーザーが以前に確認済みです。新APKの通知分類を確認するため、5種類の機能に各2件のテストデータを追加し、機能ごとに分離して表示されることをユーザーが実機確認しました。ロック中の全画面アラーム、接続の失効と再認可は未確認です。セルフホスト先への接続はユーザーの判断で今回の確認対象外としています。詳しくは[実接続テスト結果](../docs/test-results/2026-10-07-mcp.md)を参照してください。
 
 ## アプリバージョンの更新
 

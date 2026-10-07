@@ -19,7 +19,7 @@
 | --- | --- |
 | Cloudflareアカウントと、同アカウントで有効なDNSゾーン | Worker、D1、OAuth KV、Durable Object、HTTPSの独自ドメイン |
 | Google Cloudプロジェクトを管理できるGoogleアカウント | GoogleログインのOAuth設定 |
-| ソースコードへのアクセス | 現在のリポジトリは非公開。取得にはアクセス権が必要 |
+| ソースコードへのアクセス | 公開リポジトリから取得可能 |
 | Node.js 26、npm、Git | サーバーの依存導入・検証・デプロイ |
 | JDK 17 | 契約生成物の確認、専用APKのビルド |
 | Android SDK Platform 36、Build Tools 35.0.0、Platform Tools（専用APKを作る場合） | APKのビルド・端末確認 |
@@ -134,7 +134,7 @@ Google Cloud Consoleでプロジェクトを作るか選び、Google Auth Platfo
 
 [server/src/http/routes/public.ts](../server/src/http/routes/public.ts) の `/privacy` にある運営者名・問い合わせ先・更新日と、ホームページの配布案内を自分の運用に合わせます。Pushを使わない場合は、その説明も合わせてください。配布APKを使う場合、[server/src/http/download.ts](../server/src/http/download.ts) の `RELEASE_URL` は元のReleaseを維持できます。専用APKを配布する場合は、自分の配布先 `https://github.com/YOUR_ACCOUNT/anmm/releases/latest` に変更します。配布の設定は10で行います。
 
-[server/test/production.spec.ts](../server/test/production.spec.ts) にも元のGitHub配布先と非公開配布の案内文の期待値があります。自分の配布先・案内文へ変更した場合は、その期待値も合わせます。配布先の変更を検証しつつ、後述の `npm run check` を通すためです。
+[server/test/production.spec.ts](../server/test/production.spec.ts) にも元のGitHub配布先と配布案内文の期待値があります。自分の配布先・案内文へ変更した場合は、その期待値も合わせます。配布先の変更を検証しつつ、後述の `npm run check` を通すためです。
 
 自分のコピーから、元運営者の所有権確認ファイル `server/public/google7e2b9d0150e97e7f.html` を取り除きます。自分のSearch Consoleが発行したファイルを使う場合は、後述の6で追加します。元の公開環境で使っているファイルを削除する手順ではありません。
 
@@ -279,7 +279,7 @@ Debug APKはアプリIDが `dev.pexisgle.anmm.debug` になり、専用コール
 
 ## 10. APKを自分のGitHub Releasesから配布する
 
-配布APKのURL変更で運用する場合は、自分でAPKを配布する必要はありません。公開ページの取得先は元のReleaseを使えますが、現在は非公開のため利用者に閲覧権限が必要です。独自APKを配布する場合だけ、以下を行います。
+配布APKのURL変更で運用する場合は、自分でAPKを配布する必要はありません。公開ページの取得先は元の公開Releaseを使えます。独自APKを配布する場合だけ、以下を行います。
 
 自分のリポジトリでGitHub Actionsを有効にし、[Release Android](../.github/workflows/release-android.yml) を使います。現在のワークフローはFirebase設定が必須です。Pushを省略する運用では8で署名したAPKを手動でReleaseへ添付するか、自分のワークフローでFirebase必須チェックを変更します。
 

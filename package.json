@@ -1,6 +1,6 @@
 {
     "name": "anmm",
-    "version": "1.0.7-test",
+    "version": "0.1.0",
     "private": true,
     "type": "module",
     "workspaces": [
