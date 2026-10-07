@@ -6,7 +6,7 @@ export const openApiOptions = {
     documentation: {
         openapi: '3.1.0',
         info: { title: 'ANMM', version: APK_VERSION },
-        servers: [{ url: 'https://anmm-v2.pexisgle.dev' }],
+        servers: [{ url: 'https://anmm.pexisgle.dev' }],
         components: { securitySchemes: { deviceToken: { type: 'http', scheme: 'bearer' } } },
     },
     defaultValidationErrorResponse: false,

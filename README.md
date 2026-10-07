@@ -2,13 +2,13 @@
 
 Android の通知・TODO・メモ・アラーム・質問・レポートを同期し、ChatGPT から MCP 経由で読み書きするアプリです。Google ログインによる本人確認と、Android 端末による MCP 接続の承認を使用します。通常の同期本文は暗号化して保存します。MCP接続承認時に復号鍵をOAuthの暗号化されたpropsへ渡し、サーバーがリクエスト中に復号・読み書きします。生の復号鍵とOAuthトークンは永続保存しません。
 
-新環境の既定 URL は https://anmm-v2.pexisgle.dev、MCP URL は https://anmm-v2.pexisgle.dev/mcp です。プレリリースは `v1.0.5-test` です。Android アプリは `dev.pexisgle.anmm`、表示名は ANMM です。
+新環境の既定 URL は https://anmm.pexisgle.dev、MCP URL は https://anmm.pexisgle.dev/mcp です。プレリリースは `v1.0.5-test` です。Android アプリは `dev.pexisgle.anmm`、表示名は ANMM です。
 
-旧形式のChatGPT接続・認証フローとは互換性がありません。Androidとサーバーを更新して接続を作り直してください。端末の暗号鍵や保存済みデータは維持します。
+既存利用者はいないため、初回リリースは新規インストールと新規登録を対象とします。旧版からのデータ移行や互換 API は提供しません。
 
 ## 使い始める
 
-1. [ANMMのサイト](https://anmm-v2.pexisgle.dev) から `v1.0.5-test` のAPKをダウンロードしてインストールします。GitHubログインは不要です。この再設計は新しいサーバー環境への新規登録を対象とします。旧環境のデータ移行と互換 API は提供しません。
+1. [最新のGitHub Release](https://github.com/pexisgle/anmm/releases/latest) から `ANMM.apk` と `SHA256SUMS` を取得し、APKをインストールします。[ANMMのサイト](https://anmm.pexisgle.dev) のダウンロードリンクも最新のReleaseへ転送します。現在リポジトリは非公開のため、取得にはアクセス権のあるGitHubアカウントでのログインが必要です。
 2. 接続先を確認して Google でログインします。最初の端末は「暗号鍵を生成して開始」で設定します。
 3. 2台目以降は同じ Google アカウントでログインします。新端末に表示されたQRを既存端末の「設定」→「別の端末を追加」で読み取り、承認します。QRは5分で失効し、一度だけ利用できます。
 4. 「設定」の「暗号鍵と接続」で復旧ファイルを書き出し、ファイルと12文字以上のパスワードを別々に保管します。既存端末を失った場合、復旧ファイルを取り込んで同じ Google アカウントでログインします。使用する機能に必要な OS 権限を許可します。
@@ -17,7 +17,13 @@ Android の通知・TODO・メモ・アラーム・質問・レポートを同�
 
 再インストールで暗号鍵を失い、既存端末も復旧ファイルもない場合は、Googleログイン後の「初期設定」→「アカウントをリセット」を使えます。削除確認で「データを削除して再登録」を押すと、ANMMの保存データをすべて削除し、以前の端末登録とChatGPT接続を解除して、この端末を新しい鍵で登録します。削除したデータは復元できず、以前の復旧ファイルも使えなくなります。登録後に新しい復旧ファイルを保存してください。
 
-接続先は設定から変更できます。ログイン中の切り替えとログアウトは、端末トークンの失効を確認してから端末内データを消去します。同じ接続先でのログアウトは暗号鍵を保持します。別アカウントへログインする場合は元の鍵を端末内の暗号化された資格情報に保管し、本人確認できたアカウント・接続先に一致する鍵だけを使用します。元のアカウントへ戻ると保管した鍵を再使用します。接続先を変更すると、その接続先に結び付いた保管済みの鍵も消去します。MCP 接続も停止する場合は「ChatGPTとの接続をすべて解除」を使用します。
+接続先の変更は、プライバシーに関わるデータを自分で運用するサーバーに保存するための機能です。初期設定と設定画面から変更できます。ログイン中の切り替えとログアウトは、端末トークンの失効を確認してから端末内データを消去します。同じ接続先でのログアウトは暗号鍵を保持します。別アカウントへログインする場合は元の鍵を端末内の暗号化された資格情報に保管し、本人確認できたアカウント・接続先に一致する鍵だけを使用します。元のアカウントへ戻ると保管した鍵を再使用します。接続先を変更すると、その接続先に結び付いた保管済みの鍵も消去します。MCP 接続も停止する場合は「ChatGPTとの接続をすべて解除」を使用します。
+
+### セルフホストで使う
+
+自分のCloudflare環境にWorker・D1・OAuth KV・Durable Objectを用意し、`server/wrangler.jsonc` のリソース、ドメイン、`PUBLIC_ORIGIN` を変更します。Google OAuthのリダイレクトURIは自分のサーバーの `/callback` を登録し、必要なシークレットと初期migrationを設定します。Pushを使う場合は、サーバーとAndroidで同じFirebase projectを指定します。
+
+Androidのログインと接続承認はHTTPSのApp Linksを使います。配布APKの対象ホストは `anmm.pexisgle.dev` に固定されているため、別のドメインで運用する場合は `app/android/app/build.gradle.kts` の `SERVER_ORIGIN` と `appHost` を変更してAPKをビルドします。サーバーの `APP_ID` と `APP_CERT_SHA256` は、そのAPKのアプリIDと署名証明書に合わせてください。
 
 ## 構成
 
@@ -50,9 +56,9 @@ Android の `dev.pexisgle.anmm` 配下は `auth`、`crypto`、`data`、`network`
 
 ## 自動デプロイとリリース
 
-新しいサーバーは2026-10-06にローカルからCloudflare Workersへデプロイしました。新WorkerのGitHub自動デプロイ連携は未設定です。連携する場合は下表の設定で `main` の更新をデプロイします。Android APK は GitHub Actions の `Release Android` が `vMAJOR.MINOR.PATCH` または `vMAJOR.MINOR.PATCH-test` タグから生成し、GitHub Release に `ANMM.apk` と `SHA256SUMS` を公開します。`-test`などの接尾辞があるタグはプレリリースとして公開します。
+サーバーはCloudflare Workers Buildsで `pexisgle/anmm` の `main` と連携します。更新ごとにサーバーの検証とD1 migrationを実行し、`anmm-server-v2` を `anmm.pexisgle.dev` へデプロイします。プレビューブランチのビルドは無効です。Android APK は GitHub Actions の `Release Android` が `vMAJOR.MINOR.PATCH` または `vMAJOR.MINOR.PATCH-test` タグから生成し、GitHub Release に `ANMM.apk` と `SHA256SUMS` を公開します。`-test`などの接尾辞があるタグはプレリリースとして公開します。
 
-APKの一般配布は一時停止しています。`/download/ANMM.apk` と `/download/SHA256SUMS` は503の `download_paused` を返し、公開ページには配布停止を表示します。署名付きAPKとSHA256SUMSは非公開GitHub Releaseへ保存します。R2は使用せず、既存のAPK用KVも変更・削除しません。OAuthの暗号化情報は専用KV、端末・ブラウザーセッションと失効世代はD1で管理します。
+署名付きAPKと `SHA256SUMS` はGitHub Releasesから配布します。`/download/ANMM.apk` と `/download/SHA256SUMS` は、それぞれ `releases/latest/download/ANMM.apk` と `releases/latest/download/SHA256SUMS` へ302で転送します。新しい正式リリースを公開すると、Workerの変更なしで取得先が更新されます。GitHubの `latest` はドラフトとプレリリースを対象にしません。現在リポジトリは非公開のため、一般利用者はまだ取得できません。WorkerにGitHubの認証情報を渡す配布処理は設けません。R2は使用せず、既存のAPK用KVも変更・削除しません。OAuthの暗号化情報は専用KV、端末・ブラウザーセッションと失効世代はD1で管理します。
 
 ビルド環境などの問題を修正して同じタグを公開し直す場合は、Actions の `Release Android` を `main` から手動実行し、`tag` に既存タグを指定します。アプリのソースは指定タグから取得するため、タグの付け替えは不要です。
 
@@ -66,9 +72,9 @@ Cloudflare のビルド設定:
 | ルートディレクトリ | リポジトリルート |
 | ビルドコマンド | `npm run check` |
 | デプロイコマンド | `npm --workspace server run db:migrate && npm --workspace server run deploy` |
-| カスタムドメイン | `anmm-v2.pexisgle.dev` |
+| カスタムドメイン | `anmm.pexisgle.dev` |
 
-Worker のシークレットは `AUTH_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` です。Google OAuth の承認済みリダイレクト URI は `https://anmm-v2.pexisgle.dev/callback` です。`AUTH_SECRET` はGoogleの sub から所有者を導出するために使います。FCM を有効にする場合は `FCM_SERVICE_ACCOUNT_JSON` と Android の Git 対象外 `google-services.json` も設定します。GitHub Actions に Cloudflare API トークンは登録しません。
+Worker のシークレットは `AUTH_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` です。Google OAuth の承認済みリダイレクト URI は `https://anmm.pexisgle.dev/callback` です。`AUTH_SECRET` はGoogleの sub から所有者を導出するために使います。FCM を有効にする場合は `FCM_SERVICE_ACCOUNT_JSON` と Android の Git 対象外 `google-services.json` も設定します。Cloudflareの既存ビルド用トークンを使用し、GitHub ActionsにはCloudflare APIトークンを登録しません。
 
 Android リリース用の GitHub Secrets は `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`、`GOOGLE_SERVICES_JSON`、Repository Variable は `ANDROID_CERT_SHA256` です。`GOOGLE_SERVICES_JSON` には `dev.pexisgle.anmm` の release 用設定を含む Firebase の `google-services.json` 全文を登録します。Worker の `FCM_SERVICE_ACCOUNT_JSON` と同じ Firebase project を使います。リリース時に設定を復元し、設定がない場合や対象アプリが異なる場合は公開前に失敗します。ローカルの設定なしビルドは引き続き定期同期で動作します。証明書を照合してから公開します。証明書の SHA-256 は `server/wrangler.jsonc` の `APP_CERT_SHA256` と一致させます。署名鍵とパスワードは `.local/` の Git 対象外バックアップを別途保管してください。
 
@@ -103,7 +109,7 @@ FID 登録は起動・セッション開始時に Firebase SDK へ依頼しま�
 
 一覧は Room の検索・絞り込み・並べ替えクエリと Paging 3.4.2 を使用します。本文と検索索引は同じ SQLCipher DB 内の transaction で保存します。検索は Unicode の大文字小文字を同一視した部分一致で、% や _ をワイルドカードとして扱いません。件数・TODO集計もDBで計算し、詳細や編集は対象IDだけを観測します。一覧のページは ViewModel の cachedIn で保持します。アラームの次回時刻・質問の期限・日付条件は購読開始時と毎分更新し、表示条件が変わった行だけ索引を更新します。Room の無効化通知と Paging の refresh key に再読込を任せ、時刻の更新で Pager を作り直しません。通知収集の検索・OSスナップショットとの照合も Room のクエリを使います。[型付きNavigation](https://developer.android.com/guide/navigation/design/type-safety)、[Paging](https://developer.android.com/topic/libraries/architecture/paging/v3-overview) を利用しています。
 
-Room はスキーマ version 4（6テーブル）です。旧DBからの移行や破壊的な自動再作成は提供しません。Android の旧 MCP キュー、操作台帳、移行処理は削除しました。この構成は新規インストールを対象とし、旧アプリの DB・資格情報の移行は提供しません。旧アプリが入っている端末は、必要な鍵の復旧ファイルを保管してからアプリデータを初期化するか再インストールしてください。
+Room はスキーマ version 4（6テーブル）です。既存利用者はいないため、初回リリースで旧DB・資格情報の移行は不要です。旧DBからの移行や破壊的な自動再作成は提供しません。Android の旧 MCP キュー、操作台帳、移行処理は削除しました。
 
 HTTP は `http/routes/` の機能別 Hono サブルーターを `app.route()` で組み立てます。ハンドラーはルートの直後に宣言し、入力を `c.req.valid('json')`、認証情報を型付き Context から取得します。入力の検証はValibot スキーマを直接受け取る公式ミドルウェアに集約します。業務処理には検証済み入力と認証情報を渡し、JSON 応答、HTML、Cookie、リダイレクトは Hono が扱います。実際の REST ハンドラーと OpenAPI の網羅性・再生成一致、Hono の型推論をサーバーテストで確認します。
 
@@ -197,6 +203,8 @@ TypeScript / JSON は [Biome](https://biomejs.dev/)、Kotlin / Gradle Kotlin DSL
 
 `npm run check` は Biome、Wrangler 型の生成一致、共通契約・生成処理を含むサーバーの型チェックとテストを実行します。`qualityCheck` は Spotless、Android Lint、単体テストを実行します。CI でも両方を必須とし、Android リリース時にも整形を確認します。VS Code 向けの Biome 推奨拡張と保存時整形設定は `.vscode/` にあります。Linux では Gradle のコマンドを `sh ./gradlew` に置き換えます。
 
+公開前の実接続テストは `anmm-test` で行います。公開用の署名付きAPKを使い、Googleログイン、端末承認、ChatGPTのMCP認可、Push受信、通知・アラームの端末操作を確認します。位置情報の参照とセルフホスト先への接続も確認対象です。このテストはユーザーが実施予定で、結果はまだ記録していません。
+
 `scripts/` は削除しました。改修時だけの性能・コード量の測定プログラムは常設せず、必要な生成処理だけを `server/generate.ts` にまとめています。これは実際の Hono ルーターからの OpenAPI 抽出、REST 以外の共通 JSON Schema、MCP ツール対応表、共通フィクスチャの出力と、公式 OpenAPI Generator の呼び出し・生成一致確認を担当します。`npm run generate` と `npm run generate:check` は引き続きルートから実行できます。
 
 この移行では重複した検証定義を削減していますが、生成物とロックファイルを除いた生成処理・設定込みの総手書きコード量は増えており、総量削減の完了条件は未達です。
@@ -213,7 +221,7 @@ Firebaseプロジェクト `anmm-v2-pexisgle`（ANMM v2）を作成し、release
 
 暗号文のレスポンスは実際のエンベロープのフィールドをスキーマに定義します。暗号アルゴリズムの固定値はpicklistとして表し、生成クライアントでも列挙型として扱います。生成モデルは手修正しません。
 
-CloudflareのGitHub連携を追加する際は、上表のビルドルートとルートの `package-lock.json` を使って依存関係をインストールします。D1 migration用の3環境変数はCloudflareのビルド環境へ設定します。新環境の `AUTH_SECRET` とGoogle OAuth設定のバックアップはGit対象外の `.local/anmm-v2-worker-secrets.json` に保管しています。
+Cloudflareのビルド環境はリポジトリルートとルートの `package-lock.json` を使います。`NODE_VERSION=26`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID` をビルド変数に設定します。D1 migrationはWorkers Buildsが提供する `CLOUDFLARE_API_TOKEN` を使用します。手動実行では `CLOUDFLARE_D1_TOKEN` を優先できます。ビルド用トークンにはWorkerのデプロイに加えてD1の編集権限が必要です。新環境の `AUTH_SECRET` とGoogle OAuth設定のバックアップはGit対象外の `.local/anmm-v2-worker-secrets.json` に保管しています。
 
 Debug は別アプリ ID `dev.pexisgle.anmm.debug` を使用します。既定の接続先は本番です。開発データを書き込む場合は、アプリの接続先を専用の開発サーバーに変更してください。サーバーの自動テストは独立したローカル環境で実行します。
 
@@ -261,12 +269,14 @@ MCP は 2026-07-28 のみ対応します。issuer は PUBLIC_ORIGIN、認可は 
 
 通知送信ツール notifications.send は device_id / title / body / UUID request_id を必須とし、有効な接続の許可だけが必要です。レコード・暗号化コマンド・返却結果を同じ D1 batch で確定し、delivery: queued を返します。同じ ID の再送は二重実行しません。他の書き込みも request_id を使って安全に再送できます。完了操作の metadata と 7 日間の暗号化結果を保持します。FCM は normal priority の同期ヒントだけを送り、同期後に端末コマンドを実行します。OS の制約により即時表示は保証しません。
 
-新しい Worker anmm-server-v2、D1 anmm-server-v2-db、OAUTH_KV を使用します。APKの一般配布は一時停止しています。wrangler.jsonc に新しく作成したリソースの ID と公開 origin を設定し、新しい D1 に生成済みの初期 migration を適用してください。旧 Worker / D1 / KV は変更・削除しません。新 Android は新環境へ新規登録してください。Firebase config がないローカル build も定期同期で動作します。
+新しい Worker anmm-server-v2、D1 anmm-server-v2-db、OAUTH_KV を使用します。APKはGitHub Releasesから取得します。wrangler.jsonc に新しく作成したリソースの ID と公開 origin を設定し、新しい D1 に生成済みの初期 migration を適用してください。旧Workerのカスタムドメインを現行Workerへ付け替えます。旧D1 / KVは変更・削除しません。新 Android は新環境へ新規登録してください。Firebase config がないローカル build も定期同期で動作します。
 
 公式資料の解釈、データフロー、公開 API、rate limit、Firebase の設定、migration の生成手順は [server の設計文書](server/README.md) に記録しています。プレリリースの公開手順は「自動デプロイとリリース」を参照してください。
 
 ## 主な機能
 
 TODO の期限・優先度・リンク、メモ、通知の取得と送信、質問への回答、レポート、アラームに対応します。競合は更新日時が新しい内容を自動採用し、ユーザー操作を必要としません。アラームは一度・毎日・毎週、音・振動、停止とスヌーズを設定できます。バックグラウンド動作やロック画面表示は端末の OS 権限と設定に依存します。
+
+位置情報は、AIが位置や移動履歴を参照して道案内などを行う用途を想定しています。現在の実装は、同期を有効にした端末が取得済みのおおよその位置を暗号化して送信し、MCPの `locations.get` で端末ごとの最新位置を返します。24時間より古い位置は新たに送信しません。継続的な位置取得や移動履歴を一覧取得するAPIは、まだ実装していません。
 
 設定の詳細は [Cloudflare の GitHub 連携](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)、[シークレット](https://developers.cloudflare.com/workers/configuration/secrets/)、[Android アプリ署名](https://developer.android.com/studio/publish/app-signing) を参照してください。

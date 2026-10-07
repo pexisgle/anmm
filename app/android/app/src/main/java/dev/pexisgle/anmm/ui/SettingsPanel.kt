@@ -198,7 +198,7 @@ internal fun SettingsPanel(
                 context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
             Text(
-                "常駐通知で同期を維持し、切断中は15分間隔の同期も使います。端末の省電力設定によって配送が遅れることがあります。",
+                "変更の保存・プッシュ通知の受信・15分ごとの定期実行で同期します。端末の省電力設定によって配送が遅れることがあります。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

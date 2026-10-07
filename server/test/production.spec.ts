@@ -3,21 +3,19 @@ import { describe, expect, it } from 'vitest';
 import { APK_VERSION } from '../src/http/download';
 
 describe('production distribution', () => {
-    it('pauses APK and checksum downloads with uncached GET and HEAD responses', async () => {
+    it('redirects APK and checksum GET and HEAD requests to the latest GitHub release', async () => {
         for (const file of ['ANMM.apk', 'SHA256SUMS']) {
             for (const method of ['GET', 'HEAD']) {
                 const response = await SELF.fetch(`https://test.example/download/${file}`, {
                     method,
                     redirect: 'manual',
                 });
-                expect(response.status).toBe(503);
-                expect(response.headers.get('location')).toBeNull();
+                expect(response.status).toBe(302);
+                expect(response.headers.get('location')).toBe(
+                    `https://github.com/pexisgle/anmm/releases/latest/download/${file}`,
+                );
                 expect(response.headers.get('cache-control')).toBe('no-store');
-                if (method === 'GET') {
-                    expect(await response.json()).toEqual({ error: 'download_paused' });
-                } else {
-                    expect(await response.text()).toBe('');
-                }
+                expect(await response.text()).toBe('');
             }
         }
     });
@@ -25,8 +23,10 @@ describe('production distribution', () => {
         const response = await SELF.fetch('https://test.example/');
         const page = await response.text();
         expect(page).toContain(`v${APK_VERSION}`);
-        expect(page).toContain('APKの配布を一時停止しています。');
-        expect(page).not.toContain('href="/download/ANMM.apk"');
+        expect(page).toContain('href="/download/ANMM.apk"');
+        expect(page).toContain('href="/download/SHA256SUMS"');
+        expect(page).toContain('href="https://github.com/pexisgle/anmm/releases/latest"');
+        expect(page).toContain('アクセス権のあるGitHubアカウントでのログインが必要です。');
         expect(page).toContain('https://test.example/mcp');
     });
     it('opens login and approval using the HTTPS links accepted by Android', async () => {

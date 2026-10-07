@@ -1,11 +1,6 @@
 export const APK_VERSION = '1.0.5-test';
+export const RELEASE_URL = 'https://github.com/pexisgle/anmm/releases/latest';
 
-export function downloadUnavailable(): Response {
-    return Response.json(
-        { error: 'download_paused' },
-        {
-            status: 503,
-            headers: { 'cache-control': 'no-store' },
-        },
-    );
+export function releaseDownloadUrl(asset: 'ANMM.apk' | 'SHA256SUMS'): string {
+    return `${RELEASE_URL}/download/${asset}`;
 }

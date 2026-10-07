@@ -1,6 +1,18 @@
 # server の設計と公式仕様の解釈
 
-`test-server/` の Hono / Cloudflare OAuth / openid-client / MCP SDK / FCM の分担を採用し、ANMM の端末承認、本文暗号化、競合制御、操作台帳を組み合わせています。互換 API や既存データの移行は提供しません。新しい Worker、D1、OAuth KV を使います。APKの一般配布は一時停止しています。
+`test-server/` の Hono / Cloudflare OAuth / openid-client / MCP SDK / FCM の分担を採用し、ANMM の端末承認、本文暗号化、競合制御、操作台帳を組み合わせています。既存利用者はいないため、新規インストール・新規登録を対象とし、互換 API や既存データの移行は提供しません。新しい Worker、D1、OAuth KV を使います。APKと `SHA256SUMS` はGitHub Releasesから取得します。
+
+## APKはGitHub Releasesから配布する
+
+`GET /download/ANMM.apk` と `GET /download/SHA256SUMS` は、`pexisgle/anmm` の最新Releaseファイルへ302で転送します。HEADも同じ転送先を返し、応答はキャッシュしません。取得先は `releases/latest/download/{file}` です。新しい正式リリースを公開すると、Workerの変更なしで取得先が更新されます。GitHubの `latest` はドラフトとプレリリースを対象にしません。`APK_VERSION` はサーバーのバージョン表示に使い、ダウンロード先は指定しません。
+
+現在リポジトリは非公開のため、取得にはアクセス権のあるGitHubアカウントでのログインが必要です。Workerはファイルを代理取得せず、GitHubの認証情報も保持しません。R2やAPK保存用のKV bindingは追加しません。既存のAPK用KVは変更・削除しません。
+
+## 位置情報とセルフホスト
+
+位置情報はAIによる道案内や移動履歴の参照を想定した機能です。現在の `locations.get` は指定端末の最新位置を返します。Androidは取得済みのおおよその位置を暗号化して同期し、24時間より古い位置は新たに送信しません。継続的な位置取得や移動履歴を一覧取得するAPIは未実装です。
+
+接続先URLの変更は、プライバシーに関わるデータをセルフホスト先に保存するために必要です。別ドメインで運用する際のWorker設定、Google OAuth、Firebase、APKのApp Linksと署名証明書の設定は、[READMEのセルフホスト手順](../README.md#セルフホストで使う)を参照してください。
 
 ## 構成
 
@@ -64,7 +76,7 @@ rate limit は tool / resource read が所有者ごと 60/分、listen 開始が
 2. `AUTH_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` を設定し、Google の承認済み redirect URI を `{PUBLIC_ORIGIN}/callback` にします。
 3. FCM を使う場合は同じ新しい Firebase project のサービスアカウントを `FCM_SERVICE_ACCOUNT_JSON` に設定します。Android の `app/android/app/google-services.json` には release / debug の両 application ID に合う設定を用意します。ファイルは Git 対象外です。GitHub の `GOOGLE_SERVICES_JSON` Secret に release アプリ `dev.pexisgle.anmm` を含む JSON 全文を保存します。Release workflow は設定を復元・検査し、設定がない場合は公開しません。ファイルがないローカル build は Firebase plugin を適用せず、定期同期で動作します。
 4. スキーマ変更は `src/data/schema.ts` を更新して `npm --workspace server run db:generate`、契約変更は `npm run generate`。Drizzle Kit が生成した migration directory の SQL / snapshot だけを管理します。SQL は手で編集しません。過去のマイグレーションは削除し、新環境用の初期マイグレーションに統合しています。
-5. 新しい D1 の `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID`、D1 の編集権限を持つ `CLOUDFLARE_D1_TOKEN` をシェルの環境変数に設定し、`npm --workspace server run db:migrate` で適用します。`drizzle.config.ts` の `d1-http` 接続を使い、Drizzle が適用履歴を管理します。
+5. 新しい D1 の `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID`、D1 の編集権限を持つ `CLOUDFLARE_D1_TOKEN`（Workers Buildsでは既存の `CLOUDFLARE_API_TOKEN` を使用）をシェルの環境変数に設定し、`npm --workspace server run db:migrate` で適用します。`drizzle.config.ts` の `d1-http` 接続を使い、Drizzle が適用履歴を管理します。
 6. `npm run check`、`npm run generate:check`、`npm --workspace server run build`、Android `qualityCheck :app:assembleDebug :app:assembleDebugAndroidTest` を実行します。
 
 ### ローカル D1
@@ -75,7 +87,7 @@ Node.js 22.5 以降の `node:sqlite` を使用します。初回は `server/` �
 
 ローカル D1 に対する `db:local` の初回適用と再適用を検証し、14 テーブルの利用、`__drizzle_migrations` の履歴が 1 件のままであること、再適用前に保存したデータの維持を確認しました。
 
-2026-10-06に新しい `anmm-server-v2`、D1 `anmm-server-v2-db`、KV `anmm-server-v2-oauth` / `anmm-server-v2-downloads` を作成しました。初期migrationをDrizzleで適用し、履歴1件と14業務テーブルを確認しました。新しい `AUTH_SECRET` とGoogle OAuth設定を登録し、`anmm-v2.pexisgle.dev` へデプロイしています。GitHub自動デプロイ連携とAPK公開は未実施です。
+2026-10-06に新しい `anmm-server-v2`、D1 `anmm-server-v2-db`、KV `anmm-server-v2-oauth` / `anmm-server-v2-downloads` を作成しました。初期migrationをDrizzleで適用し、履歴1件と14業務テーブルを確認しました。新しい `AUTH_SECRET` とGoogle OAuth設定を登録し、`anmm-v2.pexisgle.dev` へデプロイしています。2026-10-07に既定URLを `anmm.pexisgle.dev` へ変更し、Cloudflare Workers Buildsで `main` の更新から検証・D1 migration・デプロイを行う構成にしました。APK公開は未実施です。
 
 今回の検証では、サーバー143テスト、Android単体28テスト、Android 16専用エミュレーター上の計装89テストが成功しました。型検査・Lint・整形、OpenAPI / Kotlin生成物の整合性、Workerのdry-run、Android Debugビルド、Firebaseの実設定とテスト用署名によるReleaseビルド・単体28件・Lintも成功しています。公開先のhealth、OAuthメタデータ、assetlinks、Googleへの認証開始を確認しました。Google側に新環境のredirect URIを追加し、redirect_uri_mismatchも解消しています。
 
@@ -85,7 +97,7 @@ Firebaseプロジェクトは `anmm-v2-pexisgle`、送信用サービスアカ�
 
 ChatGPT接続の権限を許可・不許可の二択に統一しました。許可すると全機能を利用できます。旧形式のChatGPT接続は作り直してください。端末の暗号鍵と保存済みデータを維持し、DB migrationは追加しません。Androidの設定からMCP URLをコピーできます。
 
-APKの一般配布は一時停止します。非公開GitHub Releaseへ署名付きAPKとSHA256SUMSを保存し、WorkerのダウンロードURLは503のdownload_pausedを返します。DOWNLOADSのbindingを外し、R2は使用しません。既存KV namespaceのデータは削除しません。
+この時点ではAPKの一般配布を一時停止し、非公開GitHub Releaseへ署名付きAPKとSHA256SUMSを保存しました。WorkerのダウンロードURLは503のdownload_pausedを返す構成でした。DOWNLOADSのbindingを外し、既存KV namespaceのデータは削除していません。現在の配布方法は「APKはGitHub Releasesから配布する」を参照してください。
 
 ## v1.0.5-test: 鍵紛失時のリセット
 
@@ -93,4 +105,6 @@ APKの一般配布は一時停止します。非公開GitHub Releaseへ署名付
 
 登録要求の一度限りのclaimを条件に、D1 batchで鍵の交換、mcp_epochの増加、所有者の同期データ・履歴・コマンド・操作結果・接続要求・Push登録・ブラウザーセッション・認証フローの削除、以前の端末登録の失効、この端末の有効化を一括確定します。アカウント行は維持し、失効世代を巻き戻しません。他の所有者のデータには影響しません。スキーマ変更は不要です。
 
-Androidは確認ダイアログで削除対象を説明します。新しい鍵を送信前に端末内の暗号化された保管領域へ保存し、サーバーの登録確定後に旧ローカルデータを消去します。通信失敗時は同じ新しい鍵で再試行し、応答を失った場合やアカウントを切り替えた場合も登録結果を確認して鍵を回収します。一般APK配布は停止したままで、R2は使用しません。
+Androidは確認ダイアログで削除対象を説明します。新しい鍵を送信前に端末内の暗号化された保管領域へ保存し、サーバーの登録確定後に旧ローカルデータを消去します。通信失敗時は同じ新しい鍵で再試行し、応答を失った場合やアカウントを切り替えた場合も登録結果を確認して鍵を回収します。
+
+公開前の実接続テストはユーザーが `anmm-test` で実施予定です。公開用の署名付きAPKによるGoogleログイン・端末承認・MCP認可・Push受信、通知・アラームの端末操作、位置情報の参照、セルフホスト先への接続を確認します。テスト結果は未記録です。

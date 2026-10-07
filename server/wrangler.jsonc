@@ -19,7 +19,7 @@
     },
     "routes": [
         {
-            "pattern": "anmm-v2.pexisgle.dev",
+            "pattern": "anmm.pexisgle.dev",
             "custom_domain": true
         }
     ],
@@ -57,7 +57,7 @@
     "vars": {
         "APP_ID": "dev.pexisgle.anmm",
         "APP_CERT_SHA256": "FC:2F:A3:AE:BB:A9:22:85:B0:A5:E8:F7:EA:FC:2B:A3:B8:AD:77:03:2F:9E:F2:8C:01:B7:79:9C:5F:C1:04:94",
-        "PUBLIC_ORIGIN": "https://anmm-v2.pexisgle.dev"
+        "PUBLIC_ORIGIN": "https://anmm.pexisgle.dev"
     },
     "ratelimits": [
         {

@@ -55,7 +55,7 @@ open class ApiClient(
     }
 
     companion object {
-        const val BASE_URL: String = "https://anmm-v2.pexisgle.dev"
+        const val BASE_URL: String = "https://anmm.pexisgle.dev"
         val JSON_DEFAULT: Json = Json {
           ignoreUnknownKeys = true
           prettyPrint = true
