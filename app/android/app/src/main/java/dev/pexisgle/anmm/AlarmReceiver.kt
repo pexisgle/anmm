@@ -60,8 +60,7 @@ class AlarmReceiver : BroadcastReceiver() {
             if (!app.vault.ready()) return
             val row =
                 app.repository.db.withTransaction {
-                    val current =
-                        app.repository.dao.get("alarm:$id") ?: return@withTransaction null
+                    val current = app.repository.dao.get("alarm:$id") ?: return@withTransaction null
                     val data = app.repository.parsed(current)
                     if (
                         !data.absent("deleted_at") ||

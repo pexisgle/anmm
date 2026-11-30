@@ -266,7 +266,10 @@ class AlarmDeliveryTest {
 
     @Test
     fun failedNotificationDeliveryRearmsDailyAlarmOnlyOnce() = runBlocking {
-        assertFailedDeliveryRearms("notification", SecurityException("injected notification failure"))
+        assertFailedDeliveryRearms(
+            "notification",
+            SecurityException("injected notification failure"),
+        )
     }
 
     @Test
