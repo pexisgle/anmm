@@ -27,34 +27,22 @@ class AlarmReceiver : BroadcastReceiver() {
         val pending = goAsync()
         app.scope.launch {
             try {
-                if (!app.vault.ready()) return@launch
-                val row =
-                    app.repository.db.withTransaction {
-                        val current =
-                            app.repository.dao.get("alarm:$id") ?: return@withTransaction null
-                        val data = app.repository.parsed(current)
-                        if (
-                            !data.absent("deleted_at") ||
-                                !alarmEnabled(data) ||
-                                data.string("device_id") != app.vault.read().deviceId ||
-                                data.long("updated_at") != revision
-                        ) {
-                            return@withTransaction null
-                        }
-                        val identity = "$revision:$occurrence"
-                        if (app.repository.dao.meta("alarm-last:$id") == identity) {
-                            return@withTransaction null
-                        }
-                        app.repository.dao.putMeta(SyncMeta("alarm-last:$id", identity))
-                        app.repository.dao.putMeta(
-                            SyncMeta(
-                                "alarm-fired:$id",
-                                maxOf(System.currentTimeMillis(), occurrence).toString(),
-                            )
-                        )
-                        app.repository.dao.putMeta(SyncMeta("alarm-snooze:$id", "0"))
-                        current
-                    } ?: return@launch
+                deliver(app, id, occurrence, revision)
+            } catch (_: Exception) {
+                app.status.value = "アラームを開始できませんでした。権限を確認してください"
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        internal suspend fun deliver(
+            app: AnmmApplication,
+            id: String,
+            occurrence: Long,
+            revision: Long,
+            dispatch: suspend (LocalRecord) -> Unit = { row ->
                 if (alarmMode(app.repository.parsed(row)) == "notification") {
                     Notice.showAlarm(app, row)
                 } else {
@@ -66,16 +54,58 @@ class AlarmReceiver : BroadcastReceiver() {
                             .putExtra("revision", revision),
                     )
                 }
-                schedule(app, row)
-            } catch (_: Exception) {
-                app.status.value = "アラームを開始できませんでした。権限を確認してください"
+            },
+            scheduleNext: suspend (LocalRecord) -> Unit = { schedule(app, it) },
+        ) {
+            if (!app.vault.ready()) return
+            val row =
+                app.repository.db.withTransaction {
+                    val current =
+                        app.repository.dao.get("alarm:$id") ?: return@withTransaction null
+                    val data = app.repository.parsed(current)
+                    if (
+                        !data.absent("deleted_at") ||
+                            !alarmEnabled(data) ||
+                            data.string("device_id") != app.vault.read().deviceId ||
+                            data.long("updated_at") != revision
+                    ) {
+                        return@withTransaction null
+                    }
+                    val identity = "$revision:$occurrence"
+                    if (app.repository.dao.meta("alarm-last:$id") == identity) {
+                        return@withTransaction null
+                    }
+                    app.repository.dao.putMeta(SyncMeta("alarm-last:$id", identity))
+                    app.repository.dao.putMeta(
+                        SyncMeta(
+                            "alarm-fired:$id",
+                            maxOf(System.currentTimeMillis(), occurrence).toString(),
+                        )
+                    )
+                    app.repository.dao.putMeta(SyncMeta("alarm-snooze:$id", "0"))
+                    current
+                } ?: return
+            try {
+                dispatch(row)
             } finally {
-                pending.finish()
+                // Only rearm an occurrence we claimed, and never use a stale record.
+                // Serialize the check and scheduling with repository edits.
+                app.repository.db.withTransaction {
+                    if (!app.vault.ready()) return@withTransaction
+                    val current = app.repository.dao.get("alarm:$id") ?: return@withTransaction
+                    val data = app.repository.parsed(current)
+                    if (
+                        data.absent("deleted_at") &&
+                            alarmEnabled(data) &&
+                            data.string("device_id") == app.vault.read().deviceId &&
+                            data.long("updated_at") == revision
+                    ) {
+                        scheduleNext(current)
+                    }
+                }
             }
         }
-    }
 
-    companion object {
         fun exactAllowed(context: Context) =
             Build.VERSION.SDK_INT < 31 ||
                 context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.pexisgle.anmm.alarm.nextAlarmTime
 import dev.pexisgle.anmm.crypto.KeyCrypto
 import dev.pexisgle.anmm.crypto.VaultState
 import dev.pexisgle.anmm.data.LocalRecord
@@ -107,7 +108,12 @@ class AlarmDeliveryTest {
         withTimeout(timeout) { while (!condition()) delay(50) }
     }
 
-    private suspend fun schedule(mode: String, label: String = "架空の検証アラーム"): LocalRecord {
+    private suspend fun schedule(
+        mode: String,
+        label: String = "架空の検証アラーム",
+        repeatRule: String = "once",
+        triggerAt: Long = System.currentTimeMillis() + 2000,
+    ): LocalRecord {
         val id = UUID.randomUUID().toString()
         ids += id
         val row =
@@ -117,11 +123,11 @@ class AlarmDeliveryTest {
                 buildJsonObject {
                     put("device_id", deviceId)
                     put("label", label)
-                    put("trigger_at", System.currentTimeMillis() + 2000)
+                    put("trigger_at", triggerAt)
                     put("priority", 2)
                     put("alert_mode", mode)
                     put("enabled", true)
-                    put("repeat_rule", "once")
+                    put("repeat_rule", repeatRule)
                 },
             )
         AlarmReceiver.schedule(app, row)
@@ -216,6 +222,128 @@ class AlarmDeliveryTest {
         assertTrue(snooze - System.currentTimeMillis() in 290000..300000)
         assertEquals(
             snooze,
+            app.getSystemService(AlarmManager::class.java).nextAlarmClock.triggerTime,
+        )
+    }
+
+    private suspend fun assertFailedDeliveryRearms(mode: String, failure: Exception) {
+        // Use a past anchor so no real broadcast races with the injected delivery.
+        val occurrence = System.currentTimeMillis() - 60000
+        val row = schedule(mode, repeatRule = "daily", triggerAt = occurrence)
+        val revision = app.repository.parsed(row).long("updated_at")
+        var deliveries = 0
+        var schedules = 0
+        val dispatch: suspend (LocalRecord) -> Unit = {
+            deliveries++
+            assertEquals("$revision:$occurrence", app.repository.dao.meta("alarm-last:${row.id}"))
+            AlarmReceiver.cancel(app, row.id)
+            throw failure
+        }
+        val scheduleNext: suspend (LocalRecord) -> Unit = {
+            schedules++
+            AlarmReceiver.schedule(app, it)
+        }
+        val result = runCatching {
+            AlarmReceiver.deliver(app, row.id, occurrence, revision, dispatch, scheduleNext)
+        }
+        assertSame(failure, result.exceptionOrNull())
+        assertEquals(1, deliveries)
+        assertEquals(1, schedules)
+        val fired = app.repository.dao.meta("alarm-fired:${row.id}")!!.toLong()
+        assertTrue(fired >= occurrence)
+        val next = nextAlarmTime(app.repository.parsed(row), fired)
+        assertNotNull(next)
+        val manager = app.getSystemService(AlarmManager::class.java)
+        assertEquals(next, manager.nextAlarmClock?.triggerTime)
+
+        // Re-delivery must not ring again or replace the next occurrence.
+        AlarmReceiver.deliver(app, row.id, occurrence, revision, dispatch, scheduleNext)
+        assertEquals(1, deliveries)
+        assertEquals(1, schedules)
+        assertEquals(fired.toString(), app.repository.dao.meta("alarm-fired:${row.id}"))
+        assertEquals(next, manager.nextAlarmClock?.triggerTime)
+    }
+
+    @Test
+    fun failedNotificationDeliveryRearmsDailyAlarmOnlyOnce() = runBlocking {
+        assertFailedDeliveryRearms("notification", SecurityException("injected notification failure"))
+    }
+
+    @Test
+    fun failedForegroundServiceStartRearmsDailyAlarmOnlyOnce() = runBlocking {
+        assertFailedDeliveryRearms("alarm", IllegalStateException("injected service start failure"))
+    }
+
+    @Test
+    fun disablingDuringFailedDeliveryDoesNotRearmAlarm() = runBlocking {
+        val occurrence = System.currentTimeMillis() - 60000
+        val row = schedule("notification", repeatRule = "daily", triggerAt = occurrence)
+        val revision = app.repository.parsed(row).long("updated_at")
+        val failure = SecurityException("injected notification failure")
+        var schedules = 0
+        val result = runCatching {
+            AlarmReceiver.deliver(
+                app,
+                row.id,
+                occurrence,
+                revision,
+                dispatch = {
+                    val disabled =
+                        app.repository.edit(
+                            "alarm",
+                            row.id,
+                            buildJsonObject { put("enabled", false) },
+                        )
+                    AlarmReceiver.schedule(app, disabled)
+                    throw failure
+                },
+                scheduleNext = {
+                    schedules++
+                    AlarmReceiver.schedule(app, it)
+                },
+            )
+        }
+        assertSame(failure, result.exceptionOrNull())
+        assertEquals(0, schedules)
+        assertEquals("$revision:$occurrence", app.repository.dao.meta("alarm-last:${row.id}"))
+    }
+
+    @Test
+    fun editingDuringFailedDeliveryDoesNotOverwriteNewReservation() = runBlocking {
+        val occurrence = System.currentTimeMillis() - 60000
+        val row = schedule("notification", repeatRule = "daily", triggerAt = occurrence)
+        val revision = app.repository.parsed(row).long("updated_at")
+        val newTrigger = System.currentTimeMillis() + 3600000
+        val failure = SecurityException("injected notification failure")
+        var schedules = 0
+        val result = runCatching {
+            AlarmReceiver.deliver(
+                app,
+                row.id,
+                occurrence,
+                revision,
+                dispatch = {
+                    // updated_at uses milliseconds; ensure a different revision.
+                    while (System.currentTimeMillis() <= revision) delay(1)
+                    val edited =
+                        app.repository.edit(
+                            "alarm",
+                            row.id,
+                            buildJsonObject { put("trigger_at", newTrigger) },
+                        )
+                    AlarmReceiver.schedule(app, edited)
+                    throw failure
+                },
+                scheduleNext = {
+                    schedules++
+                    AlarmReceiver.schedule(app, it)
+                },
+            )
+        }
+        assertSame(failure, result.exceptionOrNull())
+        assertEquals(0, schedules)
+        assertEquals(
+            newTrigger,
             app.getSystemService(AlarmManager::class.java).nextAlarmClock.triggerTime,
         )
     }
