@@ -217,6 +217,8 @@ class NotificationTest {
         assertEquals(listOf("停止", "5分スヌーズ"), ringing.actions.map { it.title.toString() })
         assertNotEquals(ringing.actions.first().actionIntent, ringing.actions.last().actionIntent)
         assertTrue(ringing.actions.all { it.actionIntent.isImmutable })
+        assertEquals(AlarmService.action(context, "restore", alarm.row.id), ringing.deleteIntent)
+        assertNotEquals(ringing.deleteIntent, notice.deleteIntent)
         if (Notice.fullScreenAllowed(context)) assertNotNull(ringing.fullScreenIntent)
     }
 }

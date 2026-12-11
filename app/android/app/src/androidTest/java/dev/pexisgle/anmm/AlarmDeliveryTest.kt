@@ -1,8 +1,11 @@
 package dev.pexisgle.anmm
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Intent
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -108,6 +111,64 @@ class AlarmDeliveryTest {
         withTimeout(timeout) { while (!condition()) delay(50) }
     }
 
+    private fun shell(command: String) =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                InstrumentationRegistry.getInstrumentation()
+                    .uiAutomation
+                    .executeShellCommand(command)
+            )
+            .use { it.readBytes().decodeToString() }
+
+    /** Visible nodes in every window, including the heads-up banner and the shade. */
+    private fun screenNodes(text: String): List<AccessibilityNodeInfo> {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.serviceInfo =
+            automation.serviceInfo.apply {
+                flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            }
+        val found = mutableListOf<AccessibilityNodeInfo>()
+        fun visit(node: AccessibilityNodeInfo?) {
+            if (node == null) return
+            if (node.isVisibleToUser && node.text?.toString() == text) found += node
+            for (index in 0 until node.childCount) visit(node.getChild(index))
+        }
+        automation.windows.forEach { visit(it.root) }
+        return found
+    }
+
+    private fun bounds(node: AccessibilityNodeInfo) = Rect().also { node.getBoundsInScreen(it) }
+
+    /** Taps the notification's stop button once the banner or shade has settled. */
+    private fun tapStopButton() {
+        var last: Rect? = null
+        waitUntil {
+            val current = screenNodes("停止").firstOrNull()?.let(::bounds)
+            val settled = current != null && current == last && !current.isEmpty
+            last = current
+            if (!settled) Thread.sleep(300)
+            settled
+        }
+        shell("input tap ${last!!.centerX()} ${last!!.centerY()}")
+    }
+
+    private fun ringingNotificationPosted() =
+        app.getSystemService(NotificationManager::class.java).activeNotifications.any {
+            it.id == AlarmService.SERVICE_ID
+        }
+
+    /** Stands in for a game in the foreground, so the alarm can only be reached from banners. */
+    private fun startFullScreenApp() {
+        val testPackage = InstrumentationRegistry.getInstrumentation().context.packageName
+        shell("input keyevent KEYCODE_WAKEUP")
+        shell("wm dismiss-keyguard")
+        shell("am start -W -n $testPackage/dev.pexisgle.anmm.FullScreenTestActivity")
+    }
+
+    private fun closeFullScreenApp() {
+        shell("cmd statusbar collapse")
+        shell("am force-stop ${InstrumentationRegistry.getInstrumentation().context.packageName}")
+    }
+
     private suspend fun schedule(
         mode: String,
         label: String = "架空の検証アラーム",
@@ -149,6 +210,57 @@ class AlarmDeliveryTest {
             waitUntil { AlarmService.active.value.none { it.row.id == second.id } }
             assertEquals(listOf(first.id), AlarmService.active.value.map { it.row.id })
         }
+    }
+
+    @Test
+    fun headsUpStopButtonStopsAlarmOverFullScreenApp() = runBlocking {
+        try {
+            startFullScreenApp()
+            val row = schedule("vibration", "ゲーム中に鳴ったアラーム")
+            waitUntil { AlarmService.active.value.any { it.row.id == row.id } }
+            tapStopButton()
+            waitUntil { AlarmService.active.value.none { it.row.id == row.id } }
+            assertFalse(ringingNotificationPosted())
+        } finally {
+            closeFullScreenApp()
+        }
+    }
+
+    @Test
+    fun swipingRingingNotificationAwayBringsStopButtonBack() = runBlocking {
+        try {
+            startFullScreenApp()
+            val label = "スワイプで消したアラーム"
+            val row = schedule("vibration", label)
+            waitUntil { AlarmService.active.value.any { it.row.id == row.id } }
+            shell("cmd statusbar expand-notifications")
+            waitUntil { screenNodes(label).isNotEmpty() }
+            val title = bounds(screenNodes(label).first())
+            val width = app.resources.displayMetrics.widthPixels
+            shell(
+                "input swipe ${width / 5} ${title.centerY()} ${width - 10} ${title.centerY()} 400"
+            )
+            // Android 14+ removes the ongoing notification; the alarm keeps sounding.
+            delay(1500)
+            assertTrue(AlarmService.active.value.any { it.row.id == row.id })
+            waitUntil { ringingNotificationPosted() }
+            tapStopButton()
+            waitUntil { AlarmService.active.value.none { it.row.id == row.id } }
+        } finally {
+            closeFullScreenApp()
+        }
+    }
+
+    @Test
+    fun restoreRepostsRingingNotificationWithoutStoppingAlarm() = runBlocking {
+        val row = schedule("vibration", "通知を戻すアラーム")
+        waitUntil { AlarmService.active.value.any { it.row.id == row.id } }
+        AlarmService.action(app, "restore", row.id).send()
+        delay(1000)
+        assertTrue(AlarmService.active.value.any { it.row.id == row.id })
+        assertTrue(ringingNotificationPosted())
+        AlarmService.action(app, "stop", row.id).send()
+        waitUntil { AlarmService.active.value.isEmpty() }
     }
 
     @Test
