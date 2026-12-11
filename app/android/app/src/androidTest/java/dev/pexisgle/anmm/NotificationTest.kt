@@ -34,6 +34,8 @@ class NotificationTest {
             )
         val summary = Notice.overview(context, listOf(task), emptyList(), "リアルタイム接続")
         val child = Notice.task(context, task)
+        assertEquals("000", child.sortKey)
+        assertEquals("007", Notice.task(context, task, 7).sortKey)
         assertEquals(Notice.CONTENT_GROUP, summary.group)
         assertEquals(summary.group, child.group)
         assertTrue(summary.flags and Notification.FLAG_GROUP_SUMMARY != 0)

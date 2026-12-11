@@ -15,6 +15,7 @@ import dev.pexisgle.anmm.alarm.alarmMode
 import dev.pexisgle.anmm.alarm.alarmModeLabel
 import dev.pexisgle.anmm.crypto.KeyCrypto
 import dev.pexisgle.anmm.data.LocalRecord
+import dev.pexisgle.anmm.data.endOfToday
 import dev.pexisgle.anmm.data.long
 import dev.pexisgle.anmm.data.string
 import dev.pexisgle.anmm.network.taskLinkIntent
@@ -238,7 +239,8 @@ object Notice {
             .build()
     }
 
-    fun task(context: Context, item: RecordItem): Notification {
+    /** [rank] is the task's place in the list, so the shade keeps the app's order. */
+    fun task(context: Context, item: RecordItem, rank: Int = 0): Notification {
         val builder =
             base(context, TASK_CHANNEL, "task", item.id)
                 .setContentTitle("${priorityLabel(item.data.long("priority"))} · ${item.title}")
@@ -247,7 +249,7 @@ object Notice {
                 .setSubText("TODO")
                 .setWhen(0)
                 .setShowWhen(false)
-                .setSortKey("%019d".format(item.data.timestamp("due_at") ?: Long.MAX_VALUE))
+                .setSortKey("%03d".format(rank))
                 .setGroup(CONTENT_GROUP)
                 .setSilent(true)
                 .setOngoing(true)
@@ -486,12 +488,12 @@ object Notice {
         if (!app.vault.ready()) return@withLock
         val prefs = preferences(app).data.first()
         val manager = NotificationManagerCompat.from(app)
-        val tasks = recordItems(app.repository.dao.tasksForNotice())
+        val tasks = recordItems(app.repository.dao.tasksForNotice(endOfToday()))
         val memos = recordItems(app.repository.dao.list("memo"))
         post(app, SERVICE_ID, overview(app, tasks, memos, app.realtime.value))
         val displayed = tasks.take(8)
         reconcile(app, "tasks", displayed.map { it.row.recordKey }.toSet())
-        displayed.forEach { post(app, it.row.recordKey, task(app, it)) }
+        displayed.forEachIndexed { rank, it -> post(app, it.row.recordKey, task(app, it, rank)) }
         val pendingAnswers = app.repository.dao.answers().map { it.id }.toSet()
         val questions =
             recordItems(app.repository.dao.questionsForNotice(System.currentTimeMillis()))
