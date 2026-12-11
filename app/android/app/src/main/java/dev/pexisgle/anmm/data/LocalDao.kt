@@ -43,12 +43,19 @@ interface LocalDao {
     )
     suspend fun updatePendingQuestions(now: Long)
 
+    /**
+     * Open tasks in the same order as [page]: due today or overdue, undated urgent/high, dated
+     * later, then undated normal/low. Oldest first within a priority. [today] is the end of today,
+     * passed in because the stored dueToday flag can be stale when no screen refreshes it.
+     */
     @Query(
         """SELECT r.* FROM records r JOIN record_index i ON r.recordKey = i.recordKey
     WHERE i.kind = 'task' AND i.alive = 1 AND i.complete = 0
-    ORDER BY COALESCE(i.dueAt, 9223372036854775807), i.priority DESC, i.taskTime DESC, r.recordKey"""
+    ORDER BY CASE WHEN i.dueAt <= :today THEN 0 WHEN i.dueAt IS NULL AND i.priority >= 2 THEN 1
+    WHEN i.dueAt IS NOT NULL THEN 2 ELSE 3 END,
+    i.dueAt, i.priority DESC, i.taskTime, r.recordKey"""
     )
-    suspend fun tasksForNotice(): List<LocalRecord>
+    suspend fun tasksForNotice(today: Long): List<LocalRecord>
 
     @Query(
         """SELECT r.* FROM records r JOIN record_index i ON r.recordKey = i.recordKey
@@ -79,9 +86,12 @@ WHEN 'alarm' THEN CASE :filter WHEN 1 THEN i.enabled = 1 WHEN 2 THEN i.enabled =
 ELSE 1 END
 ORDER BY
 CASE WHEN i.kind = 'task' THEN i.complete END ASC,
-CASE WHEN i.kind = 'task' AND i.complete = 0 THEN COALESCE(i.dueAt, 9223372036854775807) END ASC,
+CASE WHEN i.kind = 'task' AND i.complete = 0 THEN CASE WHEN i.dueToday = 1 THEN 0
+WHEN i.dueAt IS NULL AND i.priority >= 2 THEN 1 WHEN i.dueAt IS NOT NULL THEN 2 ELSE 3 END END ASC,
+CASE WHEN i.kind = 'task' AND i.complete = 0 THEN i.dueAt END ASC,
 CASE WHEN i.kind = 'task' AND i.complete = 0 THEN i.priority END DESC,
-CASE WHEN i.kind = 'task' THEN i.taskTime END DESC,
+CASE WHEN i.kind = 'task' AND i.complete = 0 THEN i.taskTime END ASC,
+CASE WHEN i.kind = 'task' AND i.complete = 1 THEN i.taskTime END DESC,
 CASE WHEN i.kind = 'alarm' THEN i.enabled END DESC,
 CASE WHEN i.kind = 'alarm' THEN i.nextAlarmAt END ASC,
 CASE WHEN i.kind NOT IN ('task', 'alarm') THEN i.sortTime END DESC, r.recordKey ASC"""

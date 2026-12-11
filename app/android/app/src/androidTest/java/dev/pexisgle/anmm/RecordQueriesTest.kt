@@ -104,7 +104,7 @@ class RecordQueriesTest {
         )
         put("task", "deleted", buildJsonObject { put("deleted_at", 500) })
         assertEquals(listOf("high", "low", "no-date"), page("task").map { it.id })
-        assertEquals(listOf("high", "low", "no-date"), dao.tasksForNotice().map { it.id })
+        assertEquals(listOf("high", "low", "no-date"), dao.tasksForNotice(2_000).map { it.id })
         assertEquals(listOf("high", "low"), page("task", 1).map { it.id })
         assertEquals(listOf("done"), page("task", 3).map { it.id })
         assertEquals(listOf("high"), page("task", search = "iσ_100%").map { it.id })
@@ -315,6 +315,73 @@ class RecordQueriesTest {
         )
         assertNull(dao.notification("own", key))
         assertEquals("active", dao.notification("own", "replacement")!!.id)
+    }
+
+    @Test
+    fun undatedTasksSitBetweenDeadlineBandsByPriorityOldestFirst(): Unit = runBlocking {
+        fun task(due: Long?, priority: Int, created: Long) = buildJsonObject {
+            due?.let { put("due_at", it) }
+            put("priority", priority)
+            put("created_at", created)
+        }
+        put("task", "undated-low", task(null, 0, 10))
+        put("task", "undated-normal", task(null, 1, 10))
+        put("task", "later-low-new", task(5_000, 0, 300))
+        put("task", "later-low-old", task(5_000, 0, 50))
+        put("task", "later-high", task(5_000, 2, 200))
+        put("task", "undated-high-new", task(null, 2, 300))
+        put("task", "undated-high-old", task(null, 2, 50))
+        put("task", "undated-urgent", task(null, 3, 400))
+        put("task", "today-high", task(1_500, 2, 100))
+        put("task", "overdue-low", task(500, 0, 100))
+        put(
+            "task",
+            "done-old",
+            buildJsonObject {
+                put("due_at", 1)
+                put("completed_at", 500)
+            },
+        )
+        put("task", "done-new", buildJsonObject { put("completed_at", 700) })
+        val open =
+            listOf(
+                "overdue-low",
+                "today-high",
+                "undated-urgent",
+                "undated-high-old",
+                "undated-high-new",
+                "later-high",
+                "later-low-old",
+                "later-low-new",
+                "undated-normal",
+                "undated-low",
+            )
+        assertEquals(open + listOf("done-new", "done-old"), page("task", 4).map { it.id })
+        assertEquals(open, page("task").map { it.id })
+        assertEquals(open, dao.tasksForNotice(2_000).map { it.id })
+        assertEquals(listOf("done-new", "done-old"), page("task", 3).map { it.id })
+    }
+
+    @Test
+    fun noticeTasksUseTheGivenDayInsteadOfTheStoredFlag(): Unit = runBlocking {
+        val tomorrow = endOfToday() + 1
+        put(
+            "task",
+            "tomorrow",
+            buildJsonObject {
+                put("due_at", tomorrow)
+                put("priority", 0)
+            },
+        )
+        put("task", "undated-high", buildJsonObject { put("priority", 2) })
+        assertEquals(
+            listOf("undated-high", "tomorrow"),
+            dao.tasksForNotice(endOfToday()).map { it.id },
+        )
+        assertEquals(
+            listOf("tomorrow", "undated-high"),
+            dao.tasksForNotice(tomorrow).map { it.id },
+        )
     }
 
     @Test
