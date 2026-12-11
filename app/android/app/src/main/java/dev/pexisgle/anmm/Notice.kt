@@ -379,6 +379,8 @@ object Notice {
                 .setContentIntent(open)
                 .addAction(0, "停止", AlarmService.action(context, "stop", row.id))
                 .addAction(0, "5分スヌーズ", AlarmService.action(context, "snooze", row.id))
+                // Android 14+ lets users swipe away ongoing notifications; bring it back.
+                .setDeleteIntent(AlarmService.action(context, "restore", row.id))
             if (fullScreenAllowed(context)) builder.setFullScreenIntent(open, true)
         }
         return builder.build()

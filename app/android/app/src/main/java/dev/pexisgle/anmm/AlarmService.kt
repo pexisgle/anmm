@@ -105,7 +105,12 @@ class AlarmService : Service() {
                     if (alarms.isEmpty()) finishService()
                 }
             }
-        } else {
+        } else if (intent?.action == "restore") {
+            // The ringing notification was swiped away while the alarm keeps sounding.
+            // Post it again so stop and snooze stay reachable without opening the app.
+            if (id != null && alarms.containsKey(id)) refresh()
+            if (alarms.isEmpty()) finishService()
+        } else if (intent?.action == "stop" || intent?.action == "snooze") {
             scope.launch {
                 val row = id?.let { alarms[it]?.row }
                 if (intent?.action == "snooze" && row != null && app.vault.ready()) {
@@ -122,6 +127,8 @@ class AlarmService : Service() {
                     finishService()
                 }
             }
+        } else if (alarms.isEmpty()) {
+            finishService()
         }
         return START_NOT_STICKY
     }
