@@ -138,6 +138,19 @@ class AlarmDeliveryTest {
 
     private fun bounds(node: AccessibilityNodeInfo) = Rect().also { node.getBoundsInScreen(it) }
 
+    /** Taps the notification's stop button once the banner or shade has settled. */
+    private fun tapStopButton() {
+        var last: Rect? = null
+        waitUntil {
+            val current = screenNodes("停止").firstOrNull()?.let(::bounds)
+            val settled = current != null && current == last && !current.isEmpty
+            last = current
+            if (!settled) Thread.sleep(300)
+            settled
+        }
+        shell("input tap ${last!!.centerX()} ${last!!.centerY()}")
+    }
+
     private fun ringingNotificationPosted() =
         app.getSystemService(NotificationManager::class.java).activeNotifications.any {
             it.id == AlarmService.SERVICE_ID
@@ -205,9 +218,7 @@ class AlarmDeliveryTest {
             startFullScreenApp()
             val row = schedule("vibration", "ゲーム中に鳴ったアラーム")
             waitUntil { AlarmService.active.value.any { it.row.id == row.id } }
-            waitUntil { screenNodes("停止").isNotEmpty() }
-            val stop = bounds(screenNodes("停止").first())
-            shell("input tap ${stop.centerX()} ${stop.centerY()}")
+            tapStopButton()
             waitUntil { AlarmService.active.value.none { it.row.id == row.id } }
             assertFalse(ringingNotificationPosted())
         } finally {
@@ -232,9 +243,8 @@ class AlarmDeliveryTest {
             // Android 14+ removes the ongoing notification; the alarm keeps sounding.
             delay(1500)
             assertTrue(AlarmService.active.value.any { it.row.id == row.id })
-            waitUntil { ringingNotificationPosted() && screenNodes("停止").isNotEmpty() }
-            val stop = bounds(screenNodes("停止").first())
-            shell("input tap ${stop.centerX()} ${stop.centerY()}")
+            waitUntil { ringingNotificationPosted() }
+            tapStopButton()
             waitUntil { AlarmService.active.value.none { it.row.id == row.id } }
         } finally {
             closeFullScreenApp()
