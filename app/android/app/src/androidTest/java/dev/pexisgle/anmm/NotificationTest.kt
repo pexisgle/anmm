@@ -211,7 +211,7 @@ class NotificationTest {
         assertTrue(notice.actions.isNullOrEmpty())
         val ringing = Notice.alarm(context, alarm.row, true)
         assertEquals(Notice.ALARM_RING_CHANNEL, ringing.channelId)
-        assertEquals(Notice.ALARM_GROUP, ringing.group)
+        assertEquals(Notice.ringingGroup(alarm.row.id), ringing.group)
         assertEquals(Notification.GROUP_ALERT_CHILDREN, ringing.groupAlertBehavior)
         assertTrue(ringing.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertEquals(listOf("停止", "5分スヌーズ"), ringing.actions.map { it.title.toString() })
@@ -219,6 +219,13 @@ class NotificationTest {
         assertTrue(ringing.actions.all { it.actionIntent.isImmutable })
         assertEquals(AlarmService.action(context, "restore", alarm.row.id), ringing.deleteIntent)
         assertNotEquals(ringing.deleteIntent, notice.deleteIntent)
+        assertNotNull(ringing.publicVersion)
+        val public = ringing.publicVersion!!
+        assertEquals(listOf("停止", "5分スヌーズ"), public.actions.map { it.title.toString() })
+        assertEquals("アラーム", public.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertFalse(
+            public.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("テストアラーム")
+        )
         if (Notice.fullScreenAllowed(context)) assertNotNull(ringing.fullScreenIntent)
     }
 }
