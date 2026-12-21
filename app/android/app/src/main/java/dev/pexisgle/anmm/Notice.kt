@@ -342,11 +342,14 @@ object Notice {
         Build.VERSION.SDK_INT < 34 ||
             context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
 
+    fun ringingGroup(id: String) = "$ALARM_GROUP.ringing:$id"
+
     fun alarmStarting(context: Context) =
         base(context, ALARM_RING_CHANNEL, "alarm")
             .setContentTitle("アラームを開始しています")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setGroup(ALARM_GROUP)
+            .setGroup(ringingGroup("starting"))
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setSilent(true)
             .setOngoing(true)
             .build()
@@ -365,9 +368,6 @@ object Notice {
                     "${formatTime(data.timestamp("trigger_at"))} · ${alarmModeLabel(alarmMode(data))} · ${repeatLabel(data.string("repeat_rule"))}"
                 )
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setGroup(ALARM_GROUP)
-                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                 .setSilent(!ringing)
                 .setAutoCancel(!ringing)
                 .setOngoing(ringing)
@@ -375,13 +375,36 @@ object Notice {
                 .setDeleteIntent(action(context, "group-notice-dismiss", row.id))
         if (ringing) {
             val open = AlarmActivity.open(context, row.id)
+            val publicNotification =
+                base(context, ALARM_RING_CHANNEL, "alarm", row.id)
+                    .setContentTitle("アラーム")
+                    .setContentText(formatTime(data.timestamp("trigger_at")))
+                    .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setContentIntent(open)
+                    .addAction(0, "停止", AlarmService.action(context, "stop", row.id))
+                    .addAction(0, "5分スヌーズ", AlarmService.action(context, "snooze", row.id))
+                    .setOngoing(true)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .build()
             builder
+                // A group of its own keeps it out of the "アラーム N件" summary and out of the
+                // system auto-group, which would silence the heads-up banner.
+                .setGroup(ringingGroup(row.id))
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .setPublicVersion(publicNotification)
                 .setContentIntent(open)
                 .addAction(0, "停止", AlarmService.action(context, "stop", row.id))
                 .addAction(0, "5分スヌーズ", AlarmService.action(context, "snooze", row.id))
                 // Android 14+ lets users swipe away ongoing notifications; bring it back.
                 .setDeleteIntent(AlarmService.action(context, "restore", row.id))
             if (fullScreenAllowed(context)) builder.setFullScreenIntent(open, true)
+        } else {
+            builder
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setGroup(ALARM_GROUP)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
         }
         return builder.build()
     }
@@ -419,14 +442,13 @@ object Notice {
         val ongoing = children.any {
             it.notification.flags and Notification.FLAG_ONGOING_EVENT != 0
         }
-        val summaryChannel = if (group == ALARM_GROUP && ongoing) ALARM_RING_CHANNEL else channel
-        if (!channelEnabled(context, summaryChannel)) return
+        if (!channelEnabled(context, channel)) return
         val lines = NotificationCompat.InboxStyle()
         children.forEach {
             lines.addLine(it.notification.extras.getCharSequence(Notification.EXTRA_TITLE))
         }
         val summary =
-            base(context, summaryChannel, kind)
+            base(context, channel, kind)
                 .setContentTitle(title)
                 .setContentText("$title ${children.size}件")
                 .setStyle(lines)

@@ -174,7 +174,7 @@ fun AlarmPermissions(revision: Int) {
                 }
             }
             if (!fullScreen) {
-                Text("ロック中の鳴動画面は未許可です。音・振動と通知の操作は利用できます。")
+                Text("アラーム画面の表示が未許可です。他のアプリを使用中は停止ボタン付きのバナーが数秒で消え、通知シェードから操作することになります。")
                 TextButton(
                     onClick = {
                         if (Build.VERSION.SDK_INT >= 34) {
