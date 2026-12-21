@@ -139,27 +139,42 @@ class AlarmReceiver : BroadcastReceiver() {
         }
 
         suspend fun schedule(app: AnmmApplication, row: LocalRecord) {
-            cancel(app, row.id)
-            val data = app.repository.parsed(row)
-            val valid =
-                data.absent("deleted_at") &&
-                    alarmEnabled(data) &&
-                    data.string("device_id") == app.vault.read().deviceId
-            val active = AlarmService.active.value.firstOrNull { it.row.id == row.id }
-            if (active != null && (!valid || active.revision != data.long("updated_at"))) {
-                AlarmService.command(app, "stop", row.id)
-            }
-            if (!valid) {
+            // Re-read the record so a stale snapshot can never re-arm a deleted or edited row.
+            val current = app.repository.dao.get("alarm:${row.id}")
+            if (current == null) {
+                cancel(app, row.id)
+                if (AlarmService.active.value.any { it.row.id == row.id }) {
+                    AlarmService.command(app, "stop", row.id)
+                }
                 androidx.core.app.NotificationManagerCompat.from(app)
                     .cancel(row.recordKey, Notice.ITEM_ID)
                 Notice.refreshAlarmGroup(app)
                 return
             }
-            if (!exactAllowed(app)) return
-            val fired = app.repository.dao.meta("alarm-fired:${row.id}")?.toLongOrNull() ?: 0
-            val snooze = app.repository.dao.meta("alarm-snooze:${row.id}")?.toLongOrNull() ?: 0
+            val data = app.repository.parsed(current)
+            val valid =
+                data.absent("deleted_at") &&
+                    alarmEnabled(data) &&
+                    data.string("device_id") == app.vault.read().deviceId
+            val active = AlarmService.active.value.firstOrNull { it.row.id == current.id }
+            if (active != null && (!valid || active.revision != data.long("updated_at"))) {
+                AlarmService.command(app, "stop", current.id)
+            }
+            if (!valid) {
+                cancel(app, current.id)
+                androidx.core.app.NotificationManagerCompat.from(app)
+                    .cancel(current.recordKey, Notice.ITEM_ID)
+                Notice.refreshAlarmGroup(app)
+                return
+            }
+            if (!exactAllowed(app)) {
+                cancel(app, current.id)
+                return
+            }
+            val fired = app.repository.dao.meta("alarm-fired:${current.id}")?.toLongOrNull() ?: 0
+            val snooze = app.repository.dao.meta("alarm-snooze:${current.id}")?.toLongOrNull() ?: 0
             val snoozeRevision =
-                app.repository.dao.meta("alarm-snooze-revision:${row.id}")?.toLongOrNull()
+                app.repository.dao.meta("alarm-snooze-revision:${current.id}")?.toLongOrNull()
             val now = System.currentTimeMillis()
             val next =
                 if (
@@ -169,10 +184,16 @@ class AlarmReceiver : BroadcastReceiver() {
                 ) {
                     maxOf(snooze, now + 1000)
                 } else {
-                    nextAlarmTime(data, fired, now) ?: return
+                    nextAlarmTime(data, fired, now)
                 }
+            if (next == null) {
+                cancel(app, current.id)
+                return
+            }
+            // setAlarmClock replaces the existing alarm for this PendingIntent, so the
+            // registered alarm clock is never dropped between cancel and set.
             val fire =
-                intent(app, row.id)
+                intent(app, current.id)
                     .putExtra("scheduled_at", next)
                     .putExtra("revision", data.long("updated_at"))
             val pending =
@@ -184,7 +205,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 )
             app.getSystemService(AlarmManager::class.java)
                 .setAlarmClock(
-                    AlarmManager.AlarmClockInfo(next, Notice.open(app, "alarm", row.id)),
+                    AlarmManager.AlarmClockInfo(next, Notice.open(app, "alarm", current.id)),
                     pending,
                 )
         }

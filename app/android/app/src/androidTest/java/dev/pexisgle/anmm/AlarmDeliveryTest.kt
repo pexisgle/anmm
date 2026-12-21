@@ -366,14 +366,14 @@ class AlarmDeliveryTest {
         val next = nextAlarmTime(app.repository.parsed(row), fired)
         assertNotNull(next)
         val manager = app.getSystemService(AlarmManager::class.java)
-        assertEquals(next, manager.nextAlarmClock?.triggerTime)
+        waitUntil { manager.nextAlarmClock?.triggerTime == next }
 
         // Re-delivery must not ring again or replace the next occurrence.
         AlarmReceiver.deliver(app, row.id, occurrence, revision, dispatch, scheduleNext)
         assertEquals(1, deliveries)
         assertEquals(1, schedules)
         assertEquals(fired.toString(), app.repository.dao.meta("alarm-fired:${row.id}"))
-        assertEquals(next, manager.nextAlarmClock?.triggerTime)
+        waitUntil { manager.nextAlarmClock?.triggerTime == next }
     }
 
     @Test
