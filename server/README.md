@@ -28,7 +28,7 @@ URL変更だけのセルフホストではPushを登録せず、起動・変更�
 
 ## 認証と暗号化
 
-issuer は `PUBLIC_ORIGIN`、公開 URL は `/authorize`、`/oauth/token`、`/oauth/register`、Google callback は `/callback` です。DCR と CIMD を有効にし、認可には PKCE S256、登録済み redirect URI、`PUBLIC_ORIGIN/mcp` の resource binding、`mcp` scope を要求します。権限は接続の許可・不許可だけです。許可済み接続には読み取り・書き込み・通知送信・購読を含む全機能を提供し、refreshを自動発行します。access は 1 時間、refresh は初回認可から 30 日です。
+issuer は `PUBLIC_ORIGIN`、公開 URL は `/authorize`、`/oauth/token`、`/oauth/register`、Google callback は `/callback` です。DCR と CIMD を有効にし、認可には PKCE S256、登録済み redirect URI、`PUBLIC_ORIGIN/mcp` の resource binding、`mcp` scope を要求します。権限は接続の許可・不許可だけです。許可済み接続には読み取り・書き込み・通知送信・購読を含む全機能を提供し、refreshを自動発行します。access は 1 時間、refresh は最後の更新から 30 日で、更新のたびに延長します。使い続ける接続に絶対的な上限はないため、不要な接続はAndroidから解除します。動的登録したクライアントは 90 日で、期限の半分を過ぎた後のtoken要求で更新します。
 
 Google への要求は `openid` に限定します。openid-client の discovery、PKCE、nonce、issuer、audience、期限検証に加え、`enableNonRepudiationChecks` で RS256 署名も検証します。所有者は検証済み `sub` から導出し、メールアドレスでアカウントを統合しません。Google の access / refresh / ID token は保存しません。利用者の許可リストは設けません。Google Auth Platformは対象を「外部」、公開ステータスを「本番環境」に設定し、ホームページと `/privacy` のプライバシーポリシーを登録します。Googleの[対象設定の仕様](https://support.google.com/cloud/answer/15549945?hl=en)では `openid` のみの要求はテストユーザー制限の例外ですが、公開用の設定も本番環境に統一します。
 
