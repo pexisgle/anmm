@@ -307,6 +307,28 @@ describe('Cloudflare OAuth, signed device approval and MCP 2026', () => {
             vi.useRealTimers();
         }
     });
+    it('extends a connection on every refresh and expires it after 30 idle days', async () => {
+        const f = await oauthFixture(),
+            now = Date.now(),
+            day = 86400000;
+        let { refresh_token } = await f.tokens();
+        const refresh = () => f.exchange({ grant_type: 'refresh_token', refresh_token });
+        vi.useFakeTimers({ toFake: ['Date'] });
+        try {
+            for (const days of [20, 40, 69]) {
+                vi.setSystemTime(now + days * day);
+                const response = await refresh();
+                expect(response.status).toBe(200);
+                ({ refresh_token } = await response.json<any>());
+            }
+            vi.setSystemTime(now + 100 * day);
+            const expired = await refresh();
+            expect(expired.status).toBe(400);
+            expect(await expired.json()).toMatchObject({ error: 'invalid_grant' });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
     it('uses D1 epoch to revoke access and refresh immediately', async () => {
         const f = await oauthFixture(),
             t = await f.tokens();

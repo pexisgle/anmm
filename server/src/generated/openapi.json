@@ -11,6 +11,17 @@
     }
   ],
   "components": {
+    "parameters": {
+      "tokenParams": {
+        "in": "path",
+        "name": "id",
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "required": true
+      }
+    },
     "securitySchemes": {
       "deviceToken": {
         "type": "http",
@@ -1172,17 +1183,6 @@
           "signed_out"
         ]
       }
-    },
-    "parameters": {
-      "tokenParams": {
-        "in": "path",
-        "name": "id",
-        "schema": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_-]{43}$"
-        },
-        "required": true
-      }
     }
   },
   "paths": {
@@ -1731,6 +1731,16 @@
             "deviceToken": []
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/sync"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1749,16 +1759,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/sync"
               }
             }
           }

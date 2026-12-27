@@ -14,6 +14,8 @@ export const syncRoutes = new Hono<HttpEnv>().post(
         operationId: 'sync',
         tags: ['Anmm'],
         security: [{ deviceToken: [] }],
+        // Every field has a default, but an empty request without a JSON body is still rejected.
+        requestBody: { required: true, content: {} },
         responses: {
             200: {
                 description: 'Success',

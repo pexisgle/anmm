@@ -27,9 +27,12 @@ export function getAuthorizationServer(env: Env) {
         scopesSupported: ['mcp'],
         clientIdMetadataDocumentEnabled: true,
         clientRegistrationEndpoint: '/oauth/register',
-        clientRegistrationTTL: 30 * 86400,
+        // Registrations renew only past half-life, so this must be at least twice the idle TTL.
+        clientRegistrationTTL: 90 * 86400,
         accessTokenTTL: 3600,
         refreshTokenTTL: 30 * 86400,
+        // Each refresh extends the grant; unused connections still expire after 30 days.
+        refreshTokenIdleTTL: 30 * 86400,
         clientRegistrationCallback: async () => {
             const slot = await env.OAUTH_REGISTRATION_RATE_LIMITER.limit({
                 key: '/oauth/register',

@@ -28,7 +28,7 @@ URL変更だけのセルフホストではPushを登録せず、起動・変更�
 
 ## 認証と暗号化
 
-issuer は `PUBLIC_ORIGIN`、公開 URL は `/authorize`、`/oauth/token`、`/oauth/register`、Google callback は `/callback` です。DCR と CIMD を有効にし、認可には PKCE S256、登録済み redirect URI、`PUBLIC_ORIGIN/mcp` の resource binding、`mcp` scope を要求します。権限は接続の許可・不許可だけです。許可済み接続には読み取り・書き込み・通知送信・購読を含む全機能を提供し、refreshを自動発行します。access は 1 時間、refresh は初回認可から 30 日です。
+issuer は `PUBLIC_ORIGIN`、公開 URL は `/authorize`、`/oauth/token`、`/oauth/register`、Google callback は `/callback` です。DCR と CIMD を有効にし、認可には PKCE S256、登録済み redirect URI、`PUBLIC_ORIGIN/mcp` の resource binding、`mcp` scope を要求します。権限は接続の許可・不許可だけです。許可済み接続には読み取り・書き込み・通知送信・購読を含む全機能を提供し、refreshを自動発行します。access は 1 時間、refresh は最後の更新から 30 日で、更新のたびに延長します。使い続ける接続に絶対的な上限はないため、不要な接続はAndroidから解除します。動的登録したクライアントは 90 日で、期限の半分を過ぎた後のtoken要求で更新します。
 
 Google への要求は `openid` に限定します。openid-client の discovery、PKCE、nonce、issuer、audience、期限検証に加え、`enableNonRepudiationChecks` で RS256 署名も検証します。所有者は検証済み `sub` から導出し、メールアドレスでアカウントを統合しません。Google の access / refresh / ID token は保存しません。利用者の許可リストは設けません。Google Auth Platformは対象を「外部」、公開ステータスを「本番環境」に設定し、ホームページと `/privacy` のプライバシーポリシーを登録します。Googleの[対象設定の仕様](https://support.google.com/cloud/answer/15549945?hl=en)では `openid` のみの要求はテストユーザー制限の例外ですが、公開用の設定も本番環境に統一します。
 
@@ -84,7 +84,7 @@ rate limit は tool / resource read が所有者ごと 60/分、listen 開始が
 2. `AUTH_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` を設定し、Google の承認済み redirect URI を `{PUBLIC_ORIGIN}/callback` にします。
 3. FCM を使う場合は同じ新しい Firebase project のサービスアカウントを `FCM_SERVICE_ACCOUNT_JSON` に設定します。Android の `app/android/app/google-services.json` には release / debug の両 application ID に合う設定を用意します。ファイルは Git 対象外です。GitHub の `GOOGLE_SERVICES_JSON` Secret に release アプリ `dev.pexisgle.anmm` を含む JSON 全文を保存します。Release workflow は設定を復元・検査し、設定がない場合は公開しません。ファイルがないローカル build は Firebase plugin を適用せず、定期同期で動作します。
 4. スキーマ変更は `src/data/schema.ts` を更新して `npm --workspace server run db:generate`、契約変更は `npm run generate`。Drizzle Kit が生成した migration directory の SQL / snapshot だけを管理します。SQL は手で編集しません。過去のマイグレーションは削除し、新環境用の初期マイグレーションに統合しています。
-5. 新しい D1 の `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID`、D1 の編集権限を持つ `CLOUDFLARE_D1_TOKEN`（Workers Buildsでは既存の `CLOUDFLARE_API_TOKEN` を使用）をシェルの環境変数に設定し、`npm --workspace server run db:migrate` で適用します。`drizzle.config.ts` の `d1-http` 接続を使い、Drizzle が適用履歴を管理します。D1 HTTPのmigration用CLIだけは `tools/d1-migrations` のORM / KitをRC3に固定し、サーバー本体とスキーマ生成にはRC4を使用します。RC4の[既存D1履歴の読み取り不具合](https://github.com/drizzle-team/drizzle-orm/issues/5952)を避け、既存DBへ再適用するデプロイでも履歴を維持します。
+5. 新しい D1 の `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_DATABASE_ID`、D1 の編集権限を持つ `CLOUDFLARE_D1_TOKEN`（Workers Buildsでは既存の `CLOUDFLARE_API_TOKEN` を使用）をシェルの環境変数に設定し、`npm --workspace server run db:migrate` で適用します。`drizzle.config.ts` の `d1-http` 接続を使い、Drizzle が適用履歴を管理します。D1 HTTPのmigration用CLIだけは `tools/d1-migrations` のORM / KitをRC3に固定し、サーバー本体とスキーマ生成にはRC6を使用します。RC4の[既存D1履歴の読み取り不具合](https://github.com/drizzle-team/drizzle-orm/issues/5952)を避け、既存DBへ再適用するデプロイでも履歴を維持します。
 6. `npm run check`、`npm run generate:check`、`npm --workspace server run build`、Android `qualityCheck :app:assembleDebug :app:assembleDebugAndroidTest` を実行します。
 
 ### ローカル D1
