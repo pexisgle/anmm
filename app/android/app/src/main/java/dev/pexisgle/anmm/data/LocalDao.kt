@@ -198,6 +198,9 @@ AND i.kind = :kind AND r.id IN (:ids)"""
 
     @Query("SELECT value FROM sync_meta WHERE `key`=:key") suspend fun meta(key: String): String?
 
+    @Query("SELECT value FROM sync_meta WHERE `key`=:key")
+    fun observeMeta(key: String): Flow<String?>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun putMeta(row: SyncMeta)
 
     @Query("DELETE FROM sync_meta WHERE `key`=:key") suspend fun removeMeta(key: String)

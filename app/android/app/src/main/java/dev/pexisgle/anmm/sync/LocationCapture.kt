@@ -12,6 +12,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+private const val COARSE_ACCURACY_M = 2000f
+
+/**
+ * Place detection needs the precise permission, but synchronized locations stay approximate: snap
+ * them to a grid of about 2 km, like Android's own approximate location.
+ */
+internal fun coarseDegrees(value: Double) = Math.round(value * 50) / 50.0
+
 object LocationCapture {
     suspend fun capture(app: AnmmApplication) {
         if (
@@ -43,9 +51,9 @@ object LocationCapture {
                     device,
                     buildJsonObject {
                         put("device_id", device)
-                        put("latitude", location.latitude)
-                        put("longitude", location.longitude)
-                        put("accuracy_m", location.accuracy)
+                        put("latitude", coarseDegrees(location.latitude))
+                        put("longitude", coarseDegrees(location.longitude))
+                        put("accuracy_m", maxOf(location.accuracy, COARSE_ACCURACY_M))
                         put("captured_at", location.time)
                     },
                 )

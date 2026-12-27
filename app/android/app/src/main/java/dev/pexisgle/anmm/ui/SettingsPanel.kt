@@ -203,7 +203,8 @@ internal fun SettingsPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        SectionCard("位置情報", "位置同期を有効にすると、端末が取得済みの位置を暗号化して送信します。") {
+        PlaceSettings(app, model, revision, onRequestPermissions)
+        SectionCard("位置情報", "位置同期を有効にすると、端末が取得済みの位置をおおよその位置（約2km単位）に丸め、暗号化して送信します。") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("位置情報の同期", Modifier.weight(1f))
                 Switch(
@@ -276,7 +277,7 @@ internal fun SettingsPanel(
 }
 
 @Composable
-private fun PermissionRow(title: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun PermissionRow(title: String, enabled: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium)

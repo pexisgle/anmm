@@ -19,6 +19,8 @@ import dev.pexisgle.anmm.data.endOfToday
 import dev.pexisgle.anmm.data.long
 import dev.pexisgle.anmm.data.string
 import dev.pexisgle.anmm.network.taskLinkIntent
+import dev.pexisgle.anmm.place.PlaceState
+import dev.pexisgle.anmm.place.placeStatusText
 import dev.pexisgle.anmm.ui.RecordItem
 import dev.pexisgle.anmm.ui.absent
 import dev.pexisgle.anmm.ui.formatTime
@@ -38,11 +40,13 @@ import kotlinx.serialization.json.*
 
 object Notice {
     const val SERVICE_ID = 1
+    const val PLACE_ID = 4
     const val ITEM_ID = 100
     const val TASK_CHANNEL = "tasks"
     const val QUESTION_CHANNEL = "questions"
     const val REPORT_CHANNEL = "reports"
     const val ALARM_CHANNEL = "alarms"
+    const val PLACE_CHANNEL = "places"
     const val ALARM_NOTICE_CHANNEL = "alarms_notice_v4"
     const val ALARM_RING_CHANNEL = "alarms_ringing_v4"
     const val CONTENT_GROUP = "anmm.content"
@@ -115,6 +119,47 @@ object Notice {
                         description = "音と振動は選択したアラーム動作に従います"
                     }
             )
+        }
+        manager.createNotificationChannel(
+            NotificationChannel(
+                    PLACE_CHANNEL,
+                    "場所ごとのマナーモード",
+                    NotificationManager.IMPORTANCE_LOW,
+                )
+                .apply {
+                    description = "現在の状態の表示と、オン・オフの切り替え"
+                    setShowBadge(false)
+                    lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+                }
+        )
+    }
+
+    fun placeStatus(context: Context, state: PlaceState): Notification {
+        val text = placeStatusText(state)
+        return base(context, PLACE_CHANNEL, "settings")
+            .setContentTitle("場所ごとのマナーモード：${if (state.enabled) "オン" else "オフ"}")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setShowWhen(false)
+            .setSilent(true)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setDeleteIntent(action(context, "restore", "places"))
+            .addAction(
+                0,
+                if (state.enabled) "オフにする" else "オンにする",
+                action(context, if (state.enabled) "place-off" else "place-on", "places"),
+            )
+            .build()
+    }
+
+    /** Stays while the feature is off, so it can be turned on again from the shade. */
+    fun showPlaces(context: Context, state: PlaceState) {
+        if (state.places.isEmpty()) {
+            NotificationManagerCompat.from(context).cancel(PLACE_ID)
+        } else {
+            post(context, PLACE_ID, placeStatus(context, state))
         }
     }
 
@@ -515,6 +560,7 @@ object Notice {
         val tasks = recordItems(app.repository.dao.tasksForNotice(endOfToday()))
         val memos = recordItems(app.repository.dao.list("memo"))
         post(app, SERVICE_ID, overview(app, tasks, memos, app.realtime.value))
+        showPlaces(app, app.places.state())
         val displayed = tasks.take(8)
         reconcile(app, "tasks", displayed.map { it.row.recordKey }.toSet())
         displayed.forEachIndexed { rank, it -> post(app, it.row.recordKey, task(app, it, rank)) }

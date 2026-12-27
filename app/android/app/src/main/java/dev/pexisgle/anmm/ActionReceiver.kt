@@ -59,6 +59,13 @@ class ActionReceiver : BroadcastReceiver() {
                         }
                     }
 
+                    // Explicit states, so a stale notification cannot flip the setting back.
+                    "place-on",
+                    "place-off" -> {
+                        app.places.setEnabled(intent.action == "place-on")
+                        return@launch
+                    }
+
                     "restore" -> Unit
 
                     else -> return@launch

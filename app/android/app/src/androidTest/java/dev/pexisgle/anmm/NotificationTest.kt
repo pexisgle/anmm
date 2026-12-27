@@ -5,6 +5,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.pexisgle.anmm.data.LocalRecord
 import dev.pexisgle.anmm.network.taskLinkIntent
+import dev.pexisgle.anmm.place.Place
+import dev.pexisgle.anmm.place.PlaceState
+import dev.pexisgle.anmm.place.RingMode
+import dev.pexisgle.anmm.place.withEnabled
 import dev.pexisgle.anmm.ui.RecordItem
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -227,5 +231,25 @@ class NotificationTest {
             public.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("テストアラーム")
         )
         if (Notice.fullScreenAllowed(context)) assertNotNull(ringing.fullScreenIntent)
+    }
+
+    @Test
+    fun placeStatusOffersTheOppositeStateAndStaysWhenOff() {
+        val place = Place("office", "会社", 35.0, 139.0, mode = RingMode.VIBRATE)
+        val on = PlaceState(places = listOf(place), activeIds = setOf(place.id))
+        val active = Notice.placeStatus(context, on)
+        val off = Notice.placeStatus(context, on.withEnabled(false))
+        assertEquals(Notice.PLACE_CHANNEL, active.channelId)
+        assertEquals(
+            "会社に滞在中（バイブ）",
+            active.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertEquals("オフにする", active.actions.single().title.toString())
+        assertEquals("オンにする", off.actions.single().title.toString())
+        assertNotEquals(active.actions.single().actionIntent, off.actions.single().actionIntent)
+        assertEquals(Notification.VISIBILITY_PRIVATE, active.visibility)
+        for (notification in listOf(active, off)) {
+            assertTrue(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        }
     }
 }
