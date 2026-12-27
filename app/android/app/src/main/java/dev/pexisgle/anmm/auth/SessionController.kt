@@ -6,6 +6,7 @@ import androidx.work.await
 import dev.pexisgle.anmm.*
 import dev.pexisgle.anmm.data.*
 import dev.pexisgle.anmm.network.*
+import dev.pexisgle.anmm.place.Place
 import dev.pexisgle.anmm.sync.LocationCapture
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
@@ -101,6 +102,7 @@ class SessionController(private val app: AnmmApplication) {
         val alarms = app.repository.dao.list("alarm")
         app.session.value = false
         app.scheduler.cancel().await()
+        app.places.release()
         app.stores.settings.edit { it.clear() }
         app.stopService(Intent(app, AlarmService::class.java))
         for (row in alarms) AlarmReceiver.cancel(app, row.id)
@@ -117,6 +119,7 @@ class SessionController(private val app: AnmmApplication) {
                 startConnection()
                 Notice.refresh(app)
                 NotificationCollector.snapshot()
+                app.places.sync()
             }
         }
 
@@ -136,6 +139,13 @@ class SessionController(private val app: AnmmApplication) {
                 app.scheduler.request()
             }
         }
+
+    suspend fun setPlacesEnabled(enabled: Boolean) =
+        withContext(Dispatchers.IO) { app.places.setEnabled(enabled) }
+
+    suspend fun savePlace(place: Place) = withContext(Dispatchers.IO) { app.places.save(place) }
+
+    suspend fun deletePlace(id: String) = withContext(Dispatchers.IO) { app.places.delete(id) }
 
     suspend fun dismissNotification(row: LocalRecord) =
         withContext(Dispatchers.IO) {

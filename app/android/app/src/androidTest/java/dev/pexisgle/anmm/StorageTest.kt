@@ -11,12 +11,15 @@ import dev.pexisgle.anmm.data.LocalDatabase
 import dev.pexisgle.anmm.data.LocalRecord
 import dev.pexisgle.anmm.data.PendingMutation
 import dev.pexisgle.anmm.data.Repository
+import dev.pexisgle.anmm.data.SyncMeta
 import dev.pexisgle.anmm.data.long
 import dev.pexisgle.anmm.data.string
 import dev.pexisgle.anmm.data.with
 import dev.pexisgle.anmm.network.serverOrigin
+import dev.pexisgle.anmm.place.PlaceController
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.*
@@ -329,5 +332,15 @@ class StorageTest {
         } finally {
             base.deleteDatabase(name)
         }
+    }
+
+    @Test
+    fun placeStateIsObservedAndErasedWithLocalData() = runBlocking {
+        val repo = Repository(db, vault)
+        assertNull(repo.dao.observeMeta(PlaceController.KEY).first())
+        repo.dao.putMeta(SyncMeta(PlaceController.KEY, "saved"))
+        assertEquals("saved", repo.dao.observeMeta(PlaceController.KEY).first())
+        repo.clear()
+        assertNull(repo.dao.observeMeta(PlaceController.KEY).first())
     }
 }

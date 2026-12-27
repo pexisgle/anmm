@@ -140,6 +140,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
+    implementation("com.google.android.gms:play-services-location:21.4.0")
     implementation("io.ktor:ktor-client-core:3.4.5")
     implementation("io.ktor:ktor-client-cio:3.4.5")
     implementation(platform("com.google.firebase:firebase-bom:34.19.0"))

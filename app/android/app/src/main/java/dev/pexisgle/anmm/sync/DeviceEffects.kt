@@ -10,6 +10,7 @@ class DeviceEffects(private val app: AnmmApplication) {
     suspend fun collect() {
         NotificationCollector.rebindIfNeeded(app)
         LocationCapture.capture(app)
+        app.places.sync()
     }
 
     suspend fun execute(command: JsonObject) = Notice.execute(app, command)

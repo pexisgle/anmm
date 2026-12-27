@@ -8,6 +8,7 @@ import dev.pexisgle.anmm.data.LocalDatabase
 import dev.pexisgle.anmm.data.LocalStores
 import dev.pexisgle.anmm.data.Repository
 import dev.pexisgle.anmm.network.Api
+import dev.pexisgle.anmm.place.PlaceController
 import dev.pexisgle.anmm.sync.*
 import dev.pexisgle.anmm.ui.MainViewModel
 import dev.pexisgle.anmm.validation.ContractValidation
@@ -43,6 +44,9 @@ class AnmmApplication : Application() {
     val state: AppState
         get() = get()
 
+    val places: PlaceController
+        get() = get()
+
     val scheduler: SyncScheduler
         get() = get()
 
@@ -76,6 +80,7 @@ class AnmmApplication : Application() {
                     single { Repository(get(), get()) }
                     single { Api(get()) }.onClose { it?.close() }
                     single { AppState() }
+                    single { PlaceController(get()) }
                     single { DeviceEffects(get()) }
                     single {
                         PushRegistrationController(androidContext(), get(), get(), get(), get())

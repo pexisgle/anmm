@@ -17,6 +17,7 @@ import dev.pexisgle.anmm.network.Api
 import dev.pexisgle.anmm.network.ApiError
 import dev.pexisgle.anmm.network.sameServer
 import dev.pexisgle.anmm.network.serverOrigin
+import dev.pexisgle.anmm.place.Place
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -220,6 +221,18 @@ class MainViewModel(
 
     fun setLocationEnabled(enabled: Boolean) = launch {
         sessions.setLocationEnabled(enabled)
+    }
+
+    fun setPlacesEnabled(enabled: Boolean) = launch { sessions.setPlacesEnabled(enabled) }
+
+    fun savePlace(place: Place) = launch {
+        sessions.savePlace(place)
+        showMessage("端末に保存しました")
+    }
+
+    fun deletePlace(id: String) = launch {
+        sessions.deletePlace(id)
+        showMessage("削除しました")
     }
 
     fun dismissNotification(row: LocalRecord) = launch {
